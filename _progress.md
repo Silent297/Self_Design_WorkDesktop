@@ -1,10 +1,10 @@
 # Self_Design_WorkDesktop 方案讨论进度
 
-> 项目：Self_Design_WorkDesktop | 更新：2026-11-09 by qoder | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）
+> 项目：Self_Design_WorkDesktop | 更新：2026-11-09 by qoder | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）
 
 ## 目标
 
-Windows 个人学习工作台的规划与 P1 可行性验证已完成；用户仅授权 P2-01，最小 Electron 工程已建立，Electron GUI 启动待用户手动冒烟；P2-02 及以后未授权。
+Windows 个人学习工作台的规划、P1 可行性验证和 P2-01 已完成；用户已授权 P2-02，旧功能行为对照与接口/数据契约初版已交付，等待审阅；P2-03 及以后未授权。
 
 ## 步骤
 
@@ -75,9 +75,16 @@ Windows 个人学习工作台的规划与 P1 可行性验证已完成；用户�
 - [x] Electron GUI/打包启动：从 Desktop 工作区路径启动崩溃（45.2.3 与 44.7.0 一致，c0000005，最小应用同样崩溃）；复制到 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktopP2` 后打包冒烟通过（windowsStartup/editorMounted/markdownPreview/sqliteReadWrite 全 true，退出码 0）。根因未定位到具体 Windows/宿主组件，已作为环境约束记录。完成：2026-11-09 by qoder -> `_work/p2/p2-01-evidence/packaged-smoke-results.json`、`launch-path-matrix.txt`。
 - [x] 锁定 Electron 45.2.3（安装路径验证通过）；Desktop 路径不可直接运行，P2-02 开发启动器需使用外部运行目录；安装器默认安装到 `%LOCALAPPDATA%\Programs\...`。完成：2026-11-09 by qoder -> `docs/技术决策记录.md`。
 
+## P2-02 旧功能基线与契约
+
+- [x] 只读核对 `time_manage` v1.4.3 的数据层、评分公式、周视图、待办排序、排程冲突、重复计划、自然语言解析、导入导出和旧 AI 流程；未启动旧应用、未读取真实 `data.json`。完成：2026-11-09 by qoder -> `docs/旧功能行为对照.md`。
+- [x] 产出旧功能行为对照：字段、约束、保留/移除/延后/待验证、旧数据到新模型映射、源文件索引。完成：2026-11-09 by qoder -> `docs/旧功能行为对照.md`。
+- [x] 产出接口与数据契约初版：SQLite 表/约束、共享服务、提案审批执行撤销、Agent 工具、文件服务、DSH 适配、IPC/事件、迁移，以及每类正常/非法/冲突样例。完成：2026-11-09 by qoder -> `docs/接口与数据契约.md`。
+- [ ] 用户审阅两份初版；审阅通过后再决定是否授权 P2-03。P2-03 未授权。
+
 ## 下一步
 
-P2-01 已完成：最小 Electron 工程、SQLite、renderer、打包和安装路径 GUI 冒烟均通过。唯一环境约束是 Desktop 工作区路径不能直接启动 Electron，已改用 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktopP2` 安装副本；用户可双击该目录的 `SelfDesignWorkDesktop.exe` 查看界面，或双击 `scripts/p2/run-manual-smoke.cmd` 刷新并运行冒烟。P2-02 及以后未授权，未授权前不进入后续阶段、不迁移真实数据、不访问 WorkSpace。P1 的生产复验项（真实模型工具链、发送路径集成、双端完整并发、生产审批 UI）仍须在 P2/P5 复测。
+P2-02 初版已交付，等待用户审阅 `docs/旧功能行为对照.md` 与 `docs/接口与数据契约.md`。P2-03 及以后未授权，未授权前不实现业务代码、不建业务数据库、不读取真实 `data.json` 或 WorkSpace 正文、不连接真实 DSH 会话。P1 的生产复验项（真实模型工具链、发送路径集成、双端完整并发、生产审批 UI）仍须在 P2/P5 复测。
 
 ## 已知边界
 
@@ -97,5 +104,6 @@ P2-01 已完成：最小 Electron 工程、SQLite、renderer、打包和安装�
 - 规划阶段未启动应用、连接实际 Session、安装依赖、创建数据库、修改个人文件或迁移真实数据。P1 的实际操作以 T0020 报告和证据为准。
 - P1 ACL 测试只在新建隔离目录保留底层库的工作区授权和 Low integrity label；未改项目根、真实笔记库或上级目录 ACL。测试目录不复用为业务存储，未做递归清理。
 - 2026-11-07 by qoder 的隔离工具守卫使用测试脚本安装的固定 guard 和夹具变更服务，只证明该受限配置下官方工具可被拒写及可信批准可执行；未发送模型消息、未连接指定 Session、未用真实数据。不得将其当作生产审批、全部插件兼容或端到端验收已经通过。
-- P1 可行性出口已于 2026-11-07 经用户裁定通过；该结论只覆盖 A07/A09/A18 的前置可行性，不覆盖生产集成、真实模型工具链、双端完整并发与第一版验收。P2-P6 仍未授权。
-- P2-01 只验证最小工程与技术栈，不实现业务模块、不建业务数据库、不接 WorkSpace、不用真实数据。Desktop 工作区路径启动 Electron 会崩溃（45.2.3 与 44.7.0 均 c0000005，最小应用同样崩溃）；复制到 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktopP2` 后打包冒烟通过。该路径限制的根因未定位到具体 Windows/宿主组件，P2-02 开发启动器必须使用外部运行目录，安装器默认安装到非 Desktop 路径。
+- P1 可行性出口已于 2026-11-07 经用户裁定通过；该结论只覆盖 A07/A09/A18 的前置可行性，不覆盖生产集成、真实模型工具链、双端完整并发与第一版验收。P2-01/P2-02 后经用户另行授权并完成，P2-03-P6 仍未授权。
+- P2-01 只验证最小工程与技术栈，不实现业务模块、不建业务数据库、不接 WorkSpace、不用真实数据。Desktop 工作区路径启动 Electron 会崩溃（45.2.3 与 44.7.0 均 c0000005，最小应用同样崩溃）；复制到 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktopP2` 后打包冒烟通过。该路径限制的根因未定位到具体 Windows/宿主组件，P2-03 开发启动器必须使用外部运行目录，安装器默认安装到非 Desktop 路径。
+- P2-02 只做静态源码核对和契约初版：未启动旧 `time_manage`，未读取真实 `data.json`，未创建业务数据库，未接 WorkSpace/DSH。旧应用的实际运行行为、真实数据字段和迁移结果仍需 P2-03/P2-05 复测；契约中的服务名、错误码和 SQL 约束是初版，可在 P2-03 细化但不能改变数据所有权或审批强制性。
