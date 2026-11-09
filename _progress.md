@@ -1,0 +1,101 @@
+# Self_Design_WorkDesktop 方案讨论进度
+
+> 项目：Self_Design_WorkDesktop | 更新：2026-11-09 by qoder | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）
+
+## 目标
+
+Windows 个人学习工作台的规划与 P1 可行性验证已完成；用户仅授权 P2-01，最小 Electron 工程已建立，Electron GUI 启动待用户手动冒烟；P2-02 及以后未授权。
+
+## 步骤
+
+- [x] 阅读原始想法，确认个人 Windows 使用范围和减少窗口切换的目标。完成：2026-11-07 by codex。
+- [x] 记录优先多模块组合及 Agent 规划、审核、修改、执行流程。完成：2026-11-07 by codex -> `项目方案.md` v0.1。
+- [x] 只读查看 time_manage 的项目说明与关键源码，记录可参考能力和 Agent 操作相关差距。完成：2026-11-07 by codex -> `项目方案.md` v0.2。
+- [x] 确认第一张图是首页入口、第二张图是日程待办左右布局；记录 Markdown 编辑查看、文件关联及 Agent 对话框与 Session 选择要求。完成：2026-11-07 by codex -> `项目方案.md` v0.2。
+- [x] 确认接受自建编辑与对话界面、第三模块放右侧、第一版优先 DeepSeek Harness 且需续用既有 Session。完成：2026-11-07 by codex -> `项目方案.md` v0.3。
+- [x] 根据用户提供的 DeepSeek Harness 仓库核查上游架构与会话接入方向，记录未验证的本机兼容性边界。完成：2026-11-07 by codex -> `项目方案.md` v0.3。
+- [x] 提出右侧上下分区及三列两种文字布局候选，明确均未定稿。完成：2026-11-07 by codex -> `布局方案.md` v0.1。
+- [x] 确认默认采用左侧日程、右上待办、右下笔记或 Agent；具体比例仍可调整。完成：2026-11-07 by codex -> `布局方案.md` v0.2。
+- [x] 确认 time_manage 基本功能保留、去除原 AI 排程，并区分新 Agent 规划能力。完成：2026-11-07 by codex -> `项目方案.md` v0.4。
+- [x] 根据用户给出的启动路径只读核查 DSH 安装元数据，记录 FileVersion 0.2.1-rc.5、ProductVersion 0.2.1.0。完成：2026-11-07 by codex -> `项目方案.md` v0.4。
+- [x] 确认笔记根目录为 `C:\Users\35150\Desktop\WorkSpace`，Agent 修改日志与规划文档须先预览、批准后写入且可撤销，完整迁入旧时间管理业务数据。完成：2026-11-07 by codex -> `项目方案.md` v1.0。
+- [x] 只读查看 WorkSpace 根目录名称，确认可见 `.obsidian`、日志和规划目录；未读取个人文档正文与配置。完成：2026-11-07 by codex。
+- [x] 明确日志文件、Agent 数据读写、审批和恢复要求，并将强制权限控制与后续编辑冲突列为前置边界。完成：2026-11-07 by codex -> `架构与数据方案.md`。
+- [x] 形成包含产品范围、架构、技术建议、模块接口、数据迁移、审批撤销、实施阶段及验收标准的第一份完整待审方案。完成：2026-11-07 by codex -> `项目方案.md`、`架构与数据方案.md`、`实施路线与验收.md`。
+- [x] 用户确认主方案第六节 D01–D10 无需调整；记录第一版范围、SQLite、预计耗时、布局交互和其余默认项为已确认基线。完成：2026-11-07 by codex。
+- [x] 同步四份方案文档与确认记录，完成规划阶段交付，明确不自动进入验证或开发。完成：2026-11-07 by codex -> `项目方案.md` v1.1、`布局方案.md` v0.3、`架构与数据方案.md` v1.1、`实施路线与验收.md` v1.1。
+- [x] 按用户追加要求补充 Agent 执行与交接手册，明确授权、技术栈锁定时点、P1-P6 编号任务、验收证据、停止条件与交接模板；同步阅读入口。完成：2026-11-07 by codex -> `Agent执行与交接手册.md` v1.0。
+
+## 后续事项
+
+以下未决事项不影响已完成的规划交付；其中 P1 已另行授权，具体断点见下节，其他事项按后续授权推进。
+
+- [ ] 按实际屏幕细化分隔线、临时放大、Session 折叠等控件尺寸和默认状态。
+- [ ] 明确历史 Session 配置延续要求，核查本机运行时与接入接口兼容性。
+- [ ] 确认原软件额外能力的保留范围及笔记格式样本。
+- [x] 完成已获单独授权的 P1，验证 DSH 历史会话续接与阻止旁路写入的可行性；用户 2026-11-07 裁定按可行性出口通过，生产复验留待 P2/P5。完成：2026-11-07 by qoder。
+
+## P1 技术验证
+
+- [x] P1-01：用户已明确授权开始 P1，记录允许的最小代码、隔离文件和按需运行时操作。完成：2026-11-07 by codex -> `docs/P1兼容性与权限报告.md`。
+- [x] P1-01 续测范围：用户指定“测试会话”，ID `session-79145254-a9d0-4ca2-a65f-e99e6fbfee6e`；仅在此会话验证续聊，不读取其他会话正文。完成：2026-11-07 by codex。
+- [x] P1-02 续测核查：安装哈希无变化；核对桌面 shell 认证、现有菜单和 CLI，记录官方 Web profile 入口及其初始化风险，未提取内部 Cookie、未改配置、未发消息。完成：2026-11-07 by codex -> `docs/P1兼容性与权限报告.md` 第十节。
+- [x] P1-01 追加授权：用户回复“是”，批准临时验证 profile、仅本机 Web Host、日志缓存及按需读取现有模型配置，不覆盖原配置。完成：2026-11-07 by codex。
+- [x] P1-02 子步骤：核对安装、运行时、SDK/桌面 API 及权限机制，保存版本、源码片段和哈希。完成：2026-11-07 by codex -> `docs/P1兼容性与权限报告.md`、`_work/p1/evidence/`。
+- [x] P1-02 子步骤：项目内独立 home 启动官方 Web Host，正规认证、API WebSocket 建立及关闭后旧 Cookie 拒绝均通过；确认指定 Session 来源目录和 standard preset。完成：2026-11-07 by codex -> `docs/P1兼容性与权限报告.md` 第十一节。
+- [x] P1-02 受限配置验证：只读解析原模型配置，以定向内存 provider 复用 `ustc / qwen3.8-flash-next`；原浏览器签名密钥不复用，新密钥只留内存。真实恢复仍为原模型，工具集合为空；历史权限为 workspace-write，不能依赖只读默认值。完成：2026-11-07 by codex -> `scripts/p1/memory-credentials.mjs`、`_work/p1/chat-probes/2026-11-07T10-10-12-581Z-fb47e4/second/chat-results.json`。
+- [ ] P1-02 剩余：恢复所需业务工具和插件时的配置兼容性与权限验证；当前空工具配置不代表原软件功能完整保留。
+- [x] P1-03：通过正规 `session/list` 匹配指定 ID，投影确认名称与 WorkSpace 目录，不输出其他会话正文。完成：2026-11-07 by codex -> `_work/p1/session-probes/2026-11-07T09-11-48-074Z-656a6b/session-results.json`。
+- [x] P1-04：用户关闭 DSH 后，在原 ID 及原模型上发送固定标记，Host 正常退出；新进程同 ID 续聊正确回忆标记。原配置 6 文件哈希不变，指定 Session 因测试有意追加消息。完成：2026-11-07 by codex -> `_work/p1/chat-probes/2026-11-07T10-10-12-581Z-fb47e4/first/chat-results.json`、同目录 `second/chat-results.json`。
+- [x] P1-04 续测前置：用户确认关闭 DSH 后，重新获取并释放指定会话写句柄成功，未追加事件，原日志哈希保持不变。完成：2026-11-07 by codex -> `_work/p1/session-probes/2026-11-07T09-57-44-384Z-68b952/session-results.json`。
+- [x] P1-05 子步骤：合成权限解析 3 项断言、实际 Windows ACL 底层 16 项测试符合预期，确认全局只读不能覆盖历史高权限；另有 10 项路径测试通过、未认证 API 返回 401。完成：2026-11-07 by codex -> `scripts/p1/`、`_work/p1/fixtures/2026-11-07T08-30-18-415Z-c4537c/security-results.json`。
+- [x] P1-05 子步骤：官方 tools 服务的计数器工具正负对照通过，guard 阻止第二次执行；新增诊断测试与路径测试合计 14/14 通过。仅为同进程调用，不是实际模型工具链。完成：2026-11-07 by codex -> `scripts/p1/session-probe.cjs`、`scripts/p1/session-probe.test.cjs`。
+- [ ] P2/P5 复验（P1 出口外）：真实模型驱动的工具调用链、全部插件兼容及生产审批集成；隔离宿主 guard 通过不等于生产安全闭环通过。
+- [ ] P2/P5 复验（P1 出口外）：把适配层接纳器接入真实发送路径，验证活跃输出断线恢复、崩溃恢复及原桌面端与工作台双端并发。
+- [x] P1-06 部分结果及失败：新进程恢复上下文和新 API Peer 投影一致；重开后重试已完成请求不新增事件。首次执行中立即重复提交同 requestId，实际出现 2 条消息和 2 次回复，去重失败，保留原失败证据。完成：2026-11-07 by codex -> 上述 `first`、`second/chat-results.json`；不得把整体标为通过。
+- [x] P1-06 流式与取消：使用安装内官方协议解析器实际订阅 session/follow，收到 2 个 chunk、11 个连续持久事件，无序号缺口；公开 session/cancel 返回 accepted，轮次为 aborted/user，新 Peer 快照水位一致。完成：2026-11-07 by codex -> 同次运行 `control/chat-results.json`（52 -> 63）。
+- [x] P1 凭据与回归：内存 store 3 项测试通过，与路径及诊断测试合计 17/17；正确配置的 prepare、first、second 均无临时认证文件，原配置未改变。一次早期失败 prepare 产生的临时认证文件已精确删除。完成：2026-11-07 by codex -> `scripts/p1/memory-credential-store.test.cjs`。
+- [x] P1 回归与收尾续测：新增模型选择 5 项测试，总计 22/22 通过，退出码 0；control 也无认证文件，原配置 6 文件哈希不变，Host 正常 shutdown；最终进程检查无本项目 P1 的 DSH helper，临时目录无 `.credentials.yaml` 残留。完成：2026-11-07 by codex。
+- [x] P1-06 子步骤：实际持久化写句柄返回 `SessionAlreadyOwnedError`，保留原写入者；验证 API Peer 关闭后 Cookie 失效。完成：2026-11-07 by codex -> `_work/p1/session-probes/2026-11-07T09-11-48-074Z-656a6b/session-results.json`。
+- [x] P1 收尾：验证 Host 正常 shutdown；指定日志与原配置 7 文件哈希无变化；保留指定 Session 压缩备份；清除临时 home 自动生成的认证签名密钥，未动原凭据正文。完成：2026-11-07 by codex -> `_work/p1/session-probes/auth-cleanup-bf3ab778-df8b-489e-95ad-e95e01ec9da6.json`、`_work/p1/session-probes/2026-11-07T09-14-15-990Z-4d10e3/session-results.json`。
+- [x] P1-07 阶段性报告：记录已测、未测、风险、保留测试目录和继续条件；当时整体未通过，最终可行性裁定见第十四节。完成：2026-11-07 by codex -> `docs/P1兼容性与权限报告.md`。
+- [x] P1-07 续测报告：第十二节记录原模型续聊/重开、流式取消、实际新增 4 条用户消息与 4 条助手消息（含取消部分输出）、执行中去重失败及内存凭据范围；同步主方案、路线、架构和交接入口。完成：2026-11-07 by codex。
+- [x] P1 续测销账：T0020/E0068 登记为 blocked（去重及工具审批技术关卡，不是原写锁）；刷新父工作区看板，体检 68 事件/24 任务，ERR 0、WARN 0；验证端口 52912、56543 已无监听。完成：2026-11-07 by codex。
+- [x] P1 接纳与夹具单测：RequestAdmission 7 项 + FixtureChanges 8 项 = 15/15，既有回归 22/22；仅隔离单测，尚未接入真实发送路径。完成：2026-11-07 by qoder -> `scripts/p1/request-admission.cjs`、`scripts/p1/fixture-changes.cjs`。
+- [x] P1-05 子步骤：隔离宿主加载官方 edit/read/write/pwsh，25 项正向对照、拒写、提权、插件、嵌套派发、可信批准与撤销全部通过；未发模型消息、未用真实数据。完成：2026-11-07 by qoder -> `_work/p1/gate-probes/2026-11-07T11-49-36-040Z-f7d4b3/tool-gate-results.json`。
+- [x] P1 完整出口：A07、A09、A18 的前置可行性验证完成；用户 2026-11-07 裁定按可行性出口通过（报告第十四节），生产复验留待 P2/P5。完成：2026-11-07 by qoder。
+
+## P2-01 技术栈验证
+
+- [x] 创建最小 Electron 工程：主进程、preload、renderer、esbuild 构建脚本、SQLite 冒烟脚本与 `node:test`。完成：2026-11-09 by qoder -> `package.json`、`package-lock.json`、`src/`、`scripts/p2/`、`tests/p2/`。
+- [x] 锁定并安装直接依赖：Electron 45.2.3、electron-builder 26.18.0、esbuild 0.28.2、CodeMirror 6.0.2、@codemirror/lang-markdown 6.5.2、markdown-it 15.0.3；全部 MIT。完成：2026-11-09 by qoder -> `package-lock.json`、`_work/p2/p2-01-evidence/npm-ls.json`。
+- [x] SQLite 驱动：`node:sqlite` 本地单测 2/2；Electron Node 模式建表/插入/查询/计数通过（SQLite 3.53.4）。完成：2026-11-09 by qoder -> `_work/p2/p2-01-evidence/sqlite-electron-node.json`。
+- [x] renderer 构建与 Chromium 冒烟：esbuild 产出 1.3 MB bundle；Edge headless 加载后 CodeMirror 挂载、markdown-it 渲染标题/列表/代码块通过。完成：2026-11-09 by qoder -> `_work/p2/p2-01-evidence/edge-headless-dom.html`。
+- [x] Windows 打包：electron-builder `--dir` 产出 `_work/p2/build-final2/win-unpacked`，app.asar 约 1.4 MB，exe/asar 哈希已记录。完成：2026-11-09 by qoder -> `_work/p2/p2-01-evidence/artifact-sha256.txt`。
+- [x] Electron GUI/打包启动：从 Desktop 工作区路径启动崩溃（45.2.3 与 44.7.0 一致，c0000005，最小应用同样崩溃）；复制到 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktopP2` 后打包冒烟通过（windowsStartup/editorMounted/markdownPreview/sqliteReadWrite 全 true，退出码 0）。根因未定位到具体 Windows/宿主组件，已作为环境约束记录。完成：2026-11-09 by qoder -> `_work/p2/p2-01-evidence/packaged-smoke-results.json`、`launch-path-matrix.txt`。
+- [x] 锁定 Electron 45.2.3（安装路径验证通过）；Desktop 路径不可直接运行，P2-02 开发启动器需使用外部运行目录；安装器默认安装到 `%LOCALAPPDATA%\Programs\...`。完成：2026-11-09 by qoder -> `docs/技术决策记录.md`。
+
+## 下一步
+
+P2-01 已完成：最小 Electron 工程、SQLite、renderer、打包和安装路径 GUI 冒烟均通过。唯一环境约束是 Desktop 工作区路径不能直接启动 Electron，已改用 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktopP2` 安装副本；用户可双击该目录的 `SelfDesignWorkDesktop.exe` 查看界面，或双击 `scripts/p2/run-manual-smoke.cmd` 刷新并运行冒烟。P2-02 及以后未授权，未授权前不进入后续阶段、不迁移真实数据、不访问 WorkSpace。P1 的生产复验项（真实模型工具链、发送路径集成、双端完整并发、生产审批 UI）仍须在 P2/P5 复测。
+
+## 已知边界
+
+- 原阶段仅授权规划；用户于 2026-11-07 另行要求开始 P1，允许最小验证，不授权完整产品开发。
+- 第一张图是首页入口排列；第二张图是 time_manage 日程与待办左右布局。不能将截图中的个人任务或未指定的视觉样式当作需求。
+- Markdown 文件关联不自动等于知识图谱、反向链接等完整功能。
+- 已确认自建界面可接受，不再把嵌入原软件完整窗口作为前置条件；额外必须保留的原软件功能仍未确定。
+- 第一版优先 DeepSeek Harness，既有 Session 必须能继续对话；此需求不等于已验证本机兼容，不能以导入聊天记录替代会话恢复。
+- 用户提供的上游仓库为 https://github.com/deepseek-ai/deepseek-harness；不以搜索出现的同名网站替代。上游仍会变化，后续需核查本机版本。
+- P1 先通过 API 核对投影和备份；用户关闭 DSH 后已恢复指定 Agent 并使用原模型发起受限测试。只读取指定会话必要上下文，不读取其他会话正文；原凭据现按授权用官方解析器在内存定向使用所选模型记录，不输出、不复制落盘，原配置哈希不变。
+- Codex、Qoder 按已确认 D01 延后接入，未约定具体阶段。
+- 默认布局和 time_manage 继承方向已获确认，不重复询问；去除原 AI 排程不代表去除独立 Agent 模块的规划能力。
+- DSH 启动路径：`D:\DSHDesktop\Official\DeepSeek Harness.exe`。本机实际构建与同名公开标签提交不同，以报告记录的安装内源码和实测为准；没有升级、修改安装或原配置。受限续聊已验证，完整接入及安全边界仍未验收。
+- 用户于 2026-11-07 确认 D01–D10 无需调整，方案已更新为需求与默认项确认版；不能将此确认视为技术验证通过或开发授权。
+- WorkSpace 根目录接入不等于 Agent 可以任意读取整库；当前仅列目录名称，未读取正文或设置。
+- 待办预计耗时、SQLite 存储、普通/Wiki 链接范围及布局交互基线已确认；30 天备份期限、具体解析细节和性能目标仍保留建议或验证状态。
+- 规划阶段未启动应用、连接实际 Session、安装依赖、创建数据库、修改个人文件或迁移真实数据。P1 的实际操作以 T0020 报告和证据为准。
+- P1 ACL 测试只在新建隔离目录保留底层库的工作区授权和 Low integrity label；未改项目根、真实笔记库或上级目录 ACL。测试目录不复用为业务存储，未做递归清理。
+- 2026-11-07 by qoder 的隔离工具守卫使用测试脚本安装的固定 guard 和夹具变更服务，只证明该受限配置下官方工具可被拒写及可信批准可执行；未发送模型消息、未连接指定 Session、未用真实数据。不得将其当作生产审批、全部插件兼容或端到端验收已经通过。
+- P1 可行性出口已于 2026-11-07 经用户裁定通过；该结论只覆盖 A07/A09/A18 的前置可行性，不覆盖生产集成、真实模型工具链、双端完整并发与第一版验收。P2-P6 仍未授权。
+- P2-01 只验证最小工程与技术栈，不实现业务模块、不建业务数据库、不接 WorkSpace、不用真实数据。Desktop 工作区路径启动 Electron 会崩溃（45.2.3 与 44.7.0 均 c0000005，最小应用同样崩溃）；复制到 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktopP2` 后打包冒烟通过。该路径限制的根因未定位到具体 Windows/宿主组件，P2-02 开发启动器必须使用外部运行目录，安装器默认安装到非 Desktop 路径。

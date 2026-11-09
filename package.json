@@ -1,0 +1,43 @@
+{
+  "name": "self-design-workdesktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "P2-01 minimal Electron feasibility project for Self_Design_WorkDesktop",
+  "author": "Self_Design_WorkDesktop",
+  "main": "src/main/main.cjs",
+  "scripts": {
+    "build:renderer": "node scripts/p2/build-renderer.mjs",
+    "start": "npm run build:renderer && electron .",
+    "smoke": "npm run build:renderer && node scripts/p2/run-smoke.mjs",
+    "test": "node --test tests/p2/sqlite.test.cjs",
+    "package:dir": "npm run build:renderer && electron-builder --dir",
+    "smoke:packaged": "node scripts/p2/run-packaged-smoke.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/lang-markdown": "6.5.2",
+    "codemirror": "6.0.2",
+    "electron": "45.2.3",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "markdown-it": "15.0.3"
+  },
+  "build": {
+    "appId": "com.selfdesign.workdesktop",
+    "productName": "SelfDesignWorkDesktop",
+    "asar": true,
+    "electronDist": "node_modules/electron/dist",
+    "files": [
+      "src/main/**/*",
+      "src/preload/**/*",
+      "dist/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "_work/p2/build-final2"
+    },
+    "win": {
+      "signAndEditExecutable": false
+    },
+    "npmRebuild": false
+  }
+}
