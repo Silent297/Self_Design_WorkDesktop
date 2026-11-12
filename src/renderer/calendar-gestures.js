@@ -1,5 +1,6 @@
 import geometry from '../shared/calendar-geometry.cjs';
 import timeEntry from '../shared/time-entry.cjs';
+import actions from '../shared/calendar-actions.cjs';
 const clock=n=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
 export function mountCalendarGestures(calendar,{context,api,commit,createTodo,createCourse,editSchedule,notice}) {
   let active=null,mode=null,overlay=null,previewTimer=null,previewTicket=0,suppress=false,disposed=false;
@@ -11,8 +12,8 @@ export function mountCalendarGestures(calendar,{context,api,commit,createTodo,cr
   function cancel(message='',exit=false) {clearActive();if(exit){mode=null;bar.hidden=true;bar.replaceChildren();}if(message)notice(message);}
   function renderMode() {
     if(!mode)return;
-    const text=document.createElement('span');text.textContent=`为「${mode.title}」框选排程：点击或拖选同一天的时段`;
-    const exit=document.createElement('button');exit.type='button';exit.textContent='退出框选';exit.onclick=()=>cancel('',true);
+    const text=document.createElement('span');text.textContent=mode.kind==='copy'?`复制「${mode.title}」· ${mode.source.range[1]-mode.source.range[0]} 分钟：点击目标位置放置副本`:`为「${mode.title}」框选排程：点击或拖选同一天的时段`;
+    const exit=document.createElement('button');exit.type='button';exit.textContent=mode.kind==='copy'?'退出复制':'退出框选';exit.onclick=()=>cancel('',true);
     bar.replaceChildren(text,exit);bar.hidden=false;
   }
   function metrics() {
@@ -26,7 +27,7 @@ export function mountCalendarGestures(calendar,{context,api,commit,createTodo,cr
     return geometry.hit(m.rect,event.clientX,event.clientY,m.axisStart);
   }
   function rangeFor(g,p) {
-    let range=g.kind==='move'?geometry.move(g.item.range,p,g.axisStart):g.kind==='resize'?geometry.resize(g.item.range,p,g.origin.day,g.edge,g.axisStart):geometry.selection(g.origin,p);
+    let range=g.kind==='move'||g.kind==='copy'?geometry.move((g.item||g.source).range,p,g.axisStart):g.kind==='resize'?geometry.resize(g.item.range,p,g.origin.day,g.edge,g.axisStart):geometry.selection(g.origin,p);
     if(range&&g.kind==='course'){
       const [startPeriod,endPeriod]=timeEntry.coveringPeriods(clock(range.start),clock(range.end),g.data.periods);
       range={...range,startPeriod,endPeriod,start:toMinute(g.data.periods[startPeriod-1][0]),end:toMinute(g.data.periods[endPeriod-1][1])};
@@ -36,6 +37,7 @@ export function mountCalendarGestures(calendar,{context,api,commit,createTodo,cr
   function timePatch(range,periods){return timeEntry.toTimePatch({timeMode:'minute',startTime:clock(range.start),endTime:clock(range.end)},periods);}
   function candidate(g,range) {
     if(g.kind==='todo')return null; // Parent does not exist until the form is saved.
+    if(g.kind==='copy')return actions.copyScheduleChange(g.source,range,g.data.dates[range.day],g.data.periods,g.entityId);
     if(g.kind==='course')return {entityType:'course',entityId:g.entityId,op:'create',after:{name:'框选课程预览',day:range.day,startPeriod:range.startPeriod,endPeriod:range.endPeriod,startTime:null,endTime:null,startWeek:1,endWeek:g.data.state.semester.totalWeeks}};
     return {entityType:'schedule',entityId:g.item?.id||g.entityId,op:g.item?'update':'create',...(g.item?{baseVersion:g.item.version}:{}),after:{...(g.item?{}:{todoId:g.todo.id}),date:g.data.dates[range.day],...timePatch(range,g.data.periods)}};
   }
@@ -58,7 +60,7 @@ export function mountCalendarGestures(calendar,{context,api,commit,createTodo,cr
     const edge=event.target.closest('[data-resize]')?.dataset.resize;
     const todo=mode?data.state.todos.find(t=>t.id===mode.id):null;
     if(mode&&!todo){cancel('待办已变化，请重新选择。',true);return;}
-    active={kind:item?(edge?'resize':'move'):mode?'schedule':context().gridMode==='period'?'course':'todo',item,todo,edge,origin,data,
+    active={kind:item?(edge?'resize':'move'):mode?.kind==='copy'?'copy':mode?'schedule':context().gridMode==='period'?'course':'todo',item,todo,source:mode?.source,edge,origin,data,
       entityId:crypto.randomUUID(),key:crypto.randomUUID(),axisStart:m.axisStart,pointerId:event.pointerId,x:event.clientX,y:event.clientY,last:event,moved:false,range:null,width:m.rect.width};
     calendar.setPointerCapture(event.pointerId);calendar.classList.add('gesturing');event.preventDefault();
     if(!item){active.range=rangeFor(active,origin);show(active,active.range,m);}
@@ -83,8 +85,9 @@ export function mountCalendarGestures(calendar,{context,api,commit,createTodo,cr
     if(g.item&&date===g.item.date&&range.start===g.item.range[0]&&range.end===g.item.range[1])return;
     try {
       await commit({semesterId:binding.semester.id,expectedRevision:binding.revision,idempotencyKey:g.key,changes:[candidate(g,range)]});
-      if(g.kind==='schedule')cancel('',true);
-    }catch(error){notice(`${error.message}；日程未改动，请重新选择。`);}
+      if(g.kind==='schedule'||g.kind==='copy')cancel('',true);
+      if(g.kind==='copy')notice('日程副本已创建。');
+    }catch(error){notice(g.kind==='copy'?`${error.message}；复制未收到成功回执，请核对日历后重新选择。`:`${error.message}；日程未改动，请重新选择。`);}
   }
   calendar.addEventListener('pointerdown',start);calendar.addEventListener('pointermove',update);calendar.addEventListener('pointerup',finish);
   calendar.addEventListener('pointercancel',()=>cancel());calendar.addEventListener('lostpointercapture',()=>{if(active)cancel();});
@@ -97,12 +100,17 @@ export function mountCalendarGestures(calendar,{context,api,commit,createTodo,cr
   return {
     enter(todo){
       if(!context().snapshot?.dates?.length){notice('请先在学期设置中填写首周周一，再框选排程。');return;}
-      if(mode?.id===todo.id){cancel('',true);return;}cancel('',true);mode={id:todo.id,title:todo.title,semesterId:context().snapshot.state.semester.id};renderMode();
+      if(mode?.kind!=='copy'&&mode?.id===todo.id){cancel('',true);return;}cancel('',true);mode={id:todo.id,title:todo.title,semesterId:context().snapshot.state.semester.id};renderMode();
+    },
+    copy(source,binding){
+      cancel('',true);const todo=binding.todos.find(t=>t.id===source.todoId);if(!todo)return;
+      mode={kind:'copy',id:todo.id,title:todo.title,source,semesterId:binding.semester.id,revision:binding.revision};renderMode();
     },
     beforePaint(data){
       if(active)cancel('数据或视图已变化，本次操作已取消。');
       if(mode&&(data.state?.semester.id!==mode.semesterId||!data.state.todos.some(t=>t.id===mode.id)))cancel('目标待办或学期已变化，已退出框选。',true);
-      if(mode&&Object.values(data.todos).flat().some(t=>t.id===mode.id&&t.todoType!=='routine'&&t.effectiveDone))cancel('目标待办已完成，已退出框选。',true);
+      if(mode?.kind==='copy'&&(data.state.revision!==mode.revision||!data.state.schedules.some(s=>s.id===mode.source.id&&s.version===mode.source.version)))cancel(context().pending?'':'数据已变化，已退出复制，请重新选择来源。',true);
+      if(mode&&mode.kind!=='copy'&&Object.values(data.todos).flat().some(t=>t.id===mode.id&&t.todoType!=='routine'&&t.effectiveDone))cancel('目标待办已完成，已退出框选。',true);
     },
     exit:()=>cancel('',true),
     dispose(){disposed=true;cancel('',true);document.removeEventListener('keydown',escape);document.removeEventListener('click',layout,{capture:true});window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);},

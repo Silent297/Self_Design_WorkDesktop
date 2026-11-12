@@ -4,6 +4,8 @@ import todoInput from '../shared/todo-input.cjs';
 import timeView from '../shared/time-view.cjs';
 import selectionCreate from '../shared/selection-create.cjs';
 import { mountCalendarGestures } from './calendar-gestures.js';
+import { mountContextMenu } from './context-menu.js';
+import calendarActions from '../shared/calendar-actions.cjs';
 const icons = { ChevronLeft, ChevronRight, Pencil, Trash2, Pin, CalendarPlus, Check, Flag, ArrowUp, ArrowDown };
 const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -28,6 +30,7 @@ export function mountTime(calendarBody,todoBody) {
     return result.data;
   };
   const fail=error=>{ notice.textContent=error.message; };
+  const contextMenu=mountContextMenu();
   const gestures=mountCalendarGestures(calendar,{
     context:()=>({snapshot,pending,gridMode}),api,commit:async input=>{try{return await write('mutate',input);}catch(error){await refresh();throw error;}},notice:message=>{notice.textContent=message;},
     createTodo:selection=>todoForm(null,selection),
@@ -53,6 +56,7 @@ export function mountTime(calendarBody,todoBody) {
     } catch(error){ if(ticket===generation)fail(error); }
   }
   function paint() {
+    contextMenu.close();
     gestures.beforePaint(snapshot);
     const scrollTop=calendar.querySelector('.calendar-scroll')?.scrollTop||0;
     const scrollLeft=calendar.querySelector('.calendar-scroll')?.scrollLeft||0;
@@ -114,9 +118,9 @@ export function mountTime(calendarBody,todoBody) {
     if(item && Object.entries(patch).every(([name,value])=>Object.is(item[name],value)))return refresh();
     return write('mutate',mutation(entityType,item,patch,item?'update':'create',binding,key));
   }
-  function form(title,fields,onSave,extra='',submitLabel='保存') {
+  function form(title,fields,onSave,extra='',submitLabel='保存',reviewedState=snapshot?.state) {
     if(dialog.open)return;
-    dialogState=snapshot?.state;
+    contextMenu.close();gestures.exit();dialogState=reviewedState;
     dialog.innerHTML=`<form><h2>${title}</h2><div class="form-fields">${fields}</div><p class="form-error" role="alert"></p><footer>${extra}<button type="button" data-dismiss>取消</button><button type="submit" class="primary">${escape(submitLabel)}</button></footer></form>`;
     const formNode=dialog.querySelector('form');
     dialog.querySelector('[data-dismiss]').onclick=()=>{if(!pending)dialog.close();};
@@ -149,8 +153,8 @@ export function mountTime(calendarBody,todoBody) {
       return write('semesters.delete',{semesterId:s.id,expectedVersion:s.version,expectedRevision:binding.revision});
     },'','删除学期');
   }
-  function todoForm(item=null,selection=null) {
-    const binding=selection?.binding||snapshot.state,key=crypto.randomUUID(),parentId=crypto.randomUUID(),scheduleId=crypto.randomUUID(),scheduleKey=crypto.randomUUID();
+  function todoForm(item=null,selection=null,binding=selection?.binding||snapshot.state) {
+    const key=crypto.randomUUID(),parentId=crypto.randomUUID(),scheduleId=crypto.randomUUID(),scheduleKey=crypto.randomUUID();
     const selectionHint=selection?`<p>所选 ${selection.date} ${clock(selection.range.start)}–${clock(selection.range.end)}。保存时先创建待办，再尝试排程；冲突时仅保留待办，稍后可另选时间。</p>`:'';
     form(item?'编辑待办':selection?'框选新建待办':'新建待办',selectionHint+`<label class="quick-entry">一句话输入（可选）<input name="quick" aria-label="一句话输入（可选）" maxlength="1000" placeholder="例如：明天提交重要论文"></label><p class="quick-hint" role="status">本地识别日期、分类和重要标记；请核对下方字段后保存，手动修改的字段优先。</p>`+input('title','名称','text',item?.title,'required maxlength="100"')+select('category','分类',categories,item?.category||'homework')+select('todoType','类型',{normal:'普通待办',routine:'日常项目',undated:'无截止待办'},item?.todoType||(selection?'normal':type))+input('dueDate','截止日期','date',item?.dueDate||selection?.date)+input('importance','重要性','number',item?.importance??3,'min="1" max="5" required')+input('important','重要标记（独立于重要性）','checkbox','yes',item?.important?'checked':'')+input('estimatedMinutes','预计耗时（分钟，可留空）','number',item?.estimatedMinutes??'','min="0"')+select('splittable','可拆分',{unknown:'未知',yes:'是',no:'否'},item?.splittable==null?'unknown':item.splittable?'yes':'no'),async fields=>{
       const patch={title:fields.title,category:fields.category,todoType:fields.todoType,dueDate:fields.todoType==='normal'?(fields.dueDate||null):null,importance:Number(fields.importance),important:fields.important==='yes',estimatedMinutes:fields.estimatedMinutes===''?null:Number(fields.estimatedMinutes),splittable:fields.splittable==='unknown'?null:fields.splittable==='yes',...(fields.todoType==='routine'?{done:false}:{})};
@@ -162,7 +166,7 @@ export function mountTime(calendarBody,todoBody) {
         await refresh();
         notice.textContent=result.scheduled?'待办及日程已创建。':result.uncertain?'待办已创建，日程结果尚未确认；请刷新核对后再操作。':`待办已创建，日程未创建：${result.error.message}。可在待办卡片重新框选排程。`;
       }finally{pending=false;}
-    });
+    },'','保存',binding);
     const typeControl=dialog.querySelector('[name="todoType"]'),dueControl=dialog.querySelector('[name="dueDate"]');
     const sync=()=>{dueControl.disabled=typeControl.value!=='normal';if(dueControl.disabled)dueControl.value='';};typeControl.onchange=sync;sync();
     bindTodoQuick(sync);
@@ -226,19 +230,20 @@ export function mountTime(calendarBody,todoBody) {
   function courseForm(item=null,dateValue=null,initial=null,binding=snapshot.state) {
     const key=crypto.randomUUID(),draft=item||initial;
     form(item?'编辑课程':'新建课程',input('name','课程名称','text',item?.name,'required maxlength="50"')+select('category','课程分类',{major:'专业课',general:'通识课'},item?.category||'major')+select('day','星期',Object.fromEntries(days.map((v,i)=>[i,v])),draft?.day??0)+rangeFields(draft)+input('startWeek','开始周','number',item?.startWeek||1,'required min="1" max="30"')+input('endWeek','结束周','number',item?.endWeek||binding.semester.totalWeeks,'required min="1" max="30"'),fields=>saveEntity('course',item,{name:fields.name,category:fields.category,day:Number(fields.day),...timeEntry.toTimePatch(fields,snapshot.periods),startWeek:Number(fields.startWeek),endWeek:Number(fields.endWeek)},binding,key),item?button('course-delete','删除课程',item.id,'trash-2')+(dateValue?button('course-complete',item.doneDates.includes(dateValue)?'取消本次完成':'完成本次课程',`${item.id}|${dateValue}`,'check'):''):'');
-    bindRangeControls();
+    dialogState=binding;bindRangeControls();
   }
-  function scheduleForm(item=null,todoId=null) {
-    const binding=snapshot.state,key=crypto.randomUUID();
+  function scheduleForm(item=null,todoId=null,binding=snapshot.state) {
+    const key=crypto.randomUUID();
     if(!binding.todos.length){throw Error('请先新建待办');}
     const parent=binding.todos.find(t=>t.id===(item?.todoId||todoId))||binding.todos[0];
     form(item?'编辑日程':'安排日程',select('todoId','关联待办',Object.fromEntries(binding.todos.map(t=>[t.id,t.title])),item?.todoId||todoId||binding.todos[0].id)+input('date','日期','date',item?.date||today(),'required')+rangeFields(item)+input('important','日程重要标记','checkbox','yes',(item?.important??parent.important)?'checked':''),fields=>saveEntity('schedule',item,{todoId:fields.todoId,date:fields.date,...timeEntry.toTimePatch(fields,snapshot.periods),important:fields.important==='yes'},binding,key),item?button('schedule-delete','取消日程',item.id,'trash-2')+button('schedule-complete',item.done?'取消完成':'标记完成',item.id,'check')+button('schedule-failed',item.failed?'取消失败':'标记失败',item.id,'flag'):'');
-    bindRangeControls();
+    dialogState=binding;bindRangeControls();
   }
   async function confirmDelete(kind,item,binding=snapshot.state) {
     const key=crypto.randomUUID();
+    const description=kind==='schedule'?`${binding.todos.find(t=>t.id===item.todoId)?.title||'此日程'} · ${item.date} ${item.startTime??snapshot.periods[item.startPeriod-1][0]}–${item.endTime??snapshot.periods[item.endPeriod-1][1]}`:item.title||item.name;
     if(dialog.open)dialog.close();
-    form('确认删除',`<p>${escape(item.title||item.name||'此日程')}${kind==='todo'?`，以及 ${binding.schedules.filter(s=>s.todoId===item.id).length} 条关联日程`:''}</p>`,()=>write('mutate',mutation(kind,item,null,'delete',binding,key)));
+    form('确认删除',`<p>${escape(description)}${kind==='todo'?`，以及 ${binding.schedules.filter(s=>s.todoId===item.id).length} 条关联日程`:''}</p>`,()=>write('mutate',mutation(kind,item,null,'delete',binding,key)),'','保存',binding);
   }
   async function handle(event) {
     const target=event.target.closest('[data-time]'); if(!target || pending)return;
@@ -269,7 +274,7 @@ export function mountTime(calendarBody,todoBody) {
         const [courseId,dateValue]=id.split('|'),c=state.courses.find(c=>c.id===courseId);
         await write('markCourseDone',{semesterId:state.semester.id,courseId,date:dateValue,done:!c.doneDates.includes(dateValue),expectedVersion:c.version,expectedRevision:state.revision,idempotencyKey:crypto.randomUUID()});dialog.close();
       } else if(action==='schedule-complete'||action==='schedule-failed'){
-        await write('mutate',mutation('schedule',schedule,action==='schedule-complete'?{done:!schedule.done}:{failed:!schedule.failed},'update',state));dialog.close();
+        await write('mutate',mutation('schedule',schedule,calendarActions.scheduleStatusPatch(schedule,action==='schedule-complete'?'done':'failed'),'update',state));dialog.close();
       } else if(action==='type'){type=id;persistView();paint();}
       else if(action==='grid-mode'){gestures.exit();gridMode=gridMode==='halfhour'?'period':'halfhour';persistView();paint();}
       else if(action==='reset-view'){applyView(timeView.defaults());persistView();await refresh();}
@@ -277,6 +282,30 @@ export function mountTime(calendarBody,todoBody) {
     }catch(error){if(dialog.open)dialog.querySelector('.form-error').textContent=error.message;else fail(error);}
   }
   calendar.addEventListener('click',handle);todos.addEventListener('click',handle);dialog.addEventListener('click',handle);
+  function showCalendarMenu(event,keyboard=false) {
+    const target=event.target.closest('.calendar-block');if(!target||pending||dialog.open)return;
+    const binding=snapshot.state,block=snapshot.blocks.find(b=>b.id===target.dataset.id&&b.date===target.dataset.date);if(!block)return;
+    event.preventDefault();gestures.exit();
+    const course=block.entityType==='course',todo=binding.todos.find(t=>t.id===block.todoId);
+    const items=course?[{id:'complete',label:block.effectiveDone?'取消本次完成':'完成本次课程'},{id:'edit',label:'编辑课程'},{id:'delete',label:'删除课程'}]:[
+      {id:'complete',label:block.done?'取消完成':'标记完成'},{id:'failed',label:block.failed?'取消失败':'标记失败'},
+      {id:'important',label:block.important?'取消重要标记':'标记重要'},{id:'copy',label:'复制日程'},
+      {id:'edit',label:'修改日程时间'},{id:'todo',label:'编辑关联待办'},{id:'delete',label:'取消日程'}];
+    const rect=target.getBoundingClientRect();
+    contextMenu.open({label:course?'课程操作':'日程操作',items,x:keyboard?rect.left:event.clientX,y:keyboard?rect.bottom:event.clientY,target,onSelect:async action=>{
+      if(pending)return;
+      try {
+        if(action==='edit'){if(course)courseForm(block,block.date,null,binding);else scheduleForm(block,null,binding);}
+        else if(action==='todo'){if(!todo)throw Error('关联待办已不存在');todoForm(todo,null,binding);dialog.querySelector('[name="title"]').focus();}
+        else if(action==='copy')gestures.copy(block,binding);
+        else if(action==='delete')await confirmDelete(block.entityType,block,binding);
+        else if(course)await write('markCourseDone',{semesterId:binding.semester.id,courseId:block.id,date:block.date,done:!block.effectiveDone,expectedVersion:block.version,expectedRevision:binding.revision,idempotencyKey:crypto.randomUUID()});
+        else await write('mutate',mutation('schedule',block,action==='important'?{important:!block.important}:calendarActions.scheduleStatusPatch(block,action==='complete'?'done':'failed'),'update',binding));
+      }catch(error){await refresh();fail(error);}
+    }});
+  }
+  calendar.addEventListener('contextmenu',showCalendarMenu);
+  calendar.addEventListener('keydown',event=>{if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))showCalendarMenu(event,true);});
   async function reorderRoutine(fromId,toId,binding=snapshot.state,list=snapshot.todos.routine) {
     if(!toId||fromId===toId)return;
     const from=list.findIndex(t=>t.id===fromId),to=list.findIndex(t=>t.id===toId);
@@ -319,7 +348,7 @@ export function mountTime(calendarBody,todoBody) {
   });
   const unsubscribe=window.workbench?.onTimeChanged?.(()=>refresh());
   const timer=setInterval(()=>{if(lastToday!==today()){lastToday=today();refresh();}},30000);
-  window.addEventListener('beforeunload',()=>{disposed=true;gestures.dispose();clearInterval(timer);clearTimeout(parseTimer);unsubscribe?.();},{once:true});
+  window.addEventListener('beforeunload',()=>{disposed=true;contextMenu.dispose();gestures.dispose();clearInterval(timer);clearTimeout(parseTimer);unsubscribe?.();},{once:true});
   (async()=>{
     try {
       const result=await window.workbench?.loadTimeView();

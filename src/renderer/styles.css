@@ -36,6 +36,9 @@ input,select,textarea { font:inherit; min-width:0; padding:7px 8px; border:1px s
 .calendar-mode { padding:8px 10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:#edf6f2; color:#246a59; font-size:12px; }
 .calendar-mode span { flex:1; overflow-wrap:anywhere; }
 .gesturing { user-select:none; }
+.time-context-menu { position:fixed; z-index:30; width:210px; max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); overflow:auto; padding:5px; border:1px solid #ccd8d3; border-radius:6px; box-shadow:0 5px 22px #142c2730; background:white; }
+.time-context-menu button { display:block; width:100%; border:0; text-align:left; padding:9px 12px; font-size:12px; }
+.time-context-menu button:focus { outline:2px solid #147c73; outline-offset:-2px; background:#edf6f2; }
 .todo-types { display:flex; flex-wrap:wrap; gap:3px; padding:8px; border-bottom:1px solid #edf0f2; }
 .todo-types button { padding:7px; font-size:11px; border-color:transparent; }
 .todo-types [aria-selected="true"] { background:#e7f1fb; color:#246da6; }
