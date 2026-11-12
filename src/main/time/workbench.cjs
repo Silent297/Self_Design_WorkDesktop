@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { Storage } = require('../storage/database.cjs');
 const { createNotes, relative } = require('../files/notes.cjs');
 const { createMigration } = require('../migration/service.cjs');
+const { repeatPlan } = require('./repeat.cjs');
 const { ServiceError, fail, check, object, text, integer, uuid, date, FIELDS, normalize,
   validateState, freeSlots, score, canonical, hash, pick } = require('./rules.cjs');
 
@@ -576,6 +577,23 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       const doneDates = input.done ? [...new Set([...c.doneDates, input.date])].sort() : c.doneDates.filter(d => d !== input.date);
       const next = actions(state, [{ entityType: 'course', entityId: c.id, op: 'update', baseVersion: c.version, after: { doneDates } }]).state;
       return commitBatch({ before: state, next, key: input.idempotencyKey, requestHash, actor: 'user' });
+    }),
+    repeatPreview: reading(input => {
+      object(input, ['semesterId', 'plan']);
+      const state=load(input.semesterId),plan=repeatPlan(input.plan);
+      const parentId=randomUUID(),parent={entityType:'todo',entityId:parentId,op:'create',after:pick(plan.parent,FIELDS.todo.filter(name=>name!=='order'))};
+      const base=actions(state,[parent]).state,accepted=[],items=[];
+      for(const day of plan.dates) {
+        const candidate={entityType:'schedule',entityId:randomUUID(),op:'create',after:{todoId:parentId,date:day,...plan.time,important:plan.parent.important}};
+        try {actions(base,[candidate]);accepted.push(candidate);items.push({date:day,conflict:null});}
+        catch(error) {
+          if(!(error instanceof ServiceError)||error.code!=='CONFLICT')throw error;
+          items.push({date:day,conflict:{code:error.code,message:error.message,...error.details}});
+        }
+      }
+      return {semesterId:state.semester.id,revision:state.revision,from:plan.from,to:plan.to,
+        startTime:plan.time.startTime,endTime:plan.time.endTime,total:items.length,available:accepted.length,
+        skipped:items.length-accepted.length,items,changes:accepted.length?[parent,...accepted]:[]};
     }),
     conflicts: reading(input => {
       object(input, ['semesterId', 'candidate']);

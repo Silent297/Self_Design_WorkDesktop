@@ -84,7 +84,7 @@ export function mountTime(calendarBody,todoBody) {
       calendar.insertAdjacentHTML('beforeend',`<div class="calendar-scroll"><div class="calendar-days"><span></span>${data.dates.map((day,i)=>`<span data-day="${day}" class="${day===today()?'today':''}">${days[i]}<small>${day.slice(5)}</small></span>`).join('')}</div><div class="calendar-axis ${gridMode}" data-start="${axisStart}" style="height:${axisHeight+20}px">${Array.from({length:25-axisStart/60},(_,i)=>`<span class="hour-label" style="top:${i*54}px">${i+axisStart/60}:00</span>`).join('')}${data.dates.map((day,i)=>`<div class="calendar-lane ${state.semester.holidays.some(h=>h.start<=day&&day<=h.end)?'holiday':''}" style="grid-column:${i+2};height:${axisHeight}px"></div>`).join('')}${gridMode==='period'?data.periods.map(([start,end],i)=>{const min=Number(start.slice(0,2))*60+Number(start.slice(3));return `<span class="period-line" style="top:${(min-axisStart)*.9}px">${i+1} · ${start}</span>`;}).join(''):''}${blockHTML}</div></div>`);
     }
     const list=data.todos[type];
-    todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办')}</div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
+    todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办')}${button('repeat-new','重复计划')}</div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
     createIcons({icons});
     const scroller=calendar.querySelector('.calendar-scroll');if(scroller){scroller.scrollTop=scrollTop;scroller.scrollLeft=scrollLeft;}
     todos.querySelector('.todo-list').scrollTop=todoScroll;
@@ -133,12 +133,55 @@ export function mountTime(calendarBody,todoBody) {
       const submit=formNode.querySelector('[type="submit"]'); submit.disabled=true;
       try {await onSave(Object.fromEntries(new FormData(formNode)));dialog.close();}
       catch(error){formNode.querySelector('.form-error').textContent=error.message+(error.code==='STALE_VERSION'?'；数据已变化，请保留草稿，取消后重新打开记录。':'');}
-      finally{submit.disabled=false;}
+      finally{submit.disabled=submit.dataset.blocked==='true';}
     };
     dialog.showModal(); createIcons({icons});
   }
   dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
   dialog.addEventListener('close',()=>clearTimeout(parseTimer));
+  function repeatForm() {
+    const target=semesterId;let review=null,key=null,ticket=0;
+    form('重复计划',input('title','计划名称','text','','required maxlength="100"')+select('category','分类',categories,'homework')+
+      input('important','重要标记','checkbox','yes')+input('startDate','开始日期','date',today(),'required')+
+      input('startTime','开始时间','time','09:00','required')+input('durationMinutes','每次时长（分钟）','number',60,'min="1" max="1440" required')+
+      input('weeks','持续周数','number',4,'min="1" max="30" required')+select('mode','重复方式',{daily:'每天',weekly:'每周指定星期'},'daily')+
+      `<fieldset class="repeat-weekdays" hidden><legend>重复星期</legend>${days.map((day,i)=>`<label><input type="checkbox" name="weekday" value="${i}" ${i<5?'checked':''}>${day}</label>`).join('')}</fieldset>`+
+      '<p>完整 N 周覆盖 N×7 天。冲突日期将跳过；全部冲突时不创建待办。</p><div class="repeat-preview" role="status" tabindex="0" aria-label="重复计划预览">请填写后预检，核对可排日期再创建。</div>',async()=>{
+        if(!review||review.signature!==signature()||!review.data.available)throw Error('请先重新预检并核对可排日期');
+        if(semesterId!==target)throw Error('学期已切换，请关闭后重新打开重复计划');
+        const approved=review.data,commitKey=key;
+        try {
+          const result=await write('mutate',{semesterId:target,expectedRevision:approved.revision,idempotencyKey:commitKey,changes:approved.changes});
+          if(!result)throw Error('当前操作尚未结束，请稍后重试');
+          type='routine';persistView();paint();notice.textContent=`已创建日常项目及 ${approved.available} 条日程，跳过 ${approved.skipped} 天。`;
+        }catch(error){
+          if(error.code==='STALE_VERSION'){invalidate();error.message+='；草稿已保留，请重新预检并核对日期。';}
+          else if(error.code==='INTERNAL'){error.message+='；结果尚未确认，请先核对日历，或使用此预览重试。';}
+          throw error;
+        }
+      },'<button type="button" data-repeat-preview>预检计划</button>','创建可排日程');
+    const node=dialog.querySelector('form'),submit=node.querySelector('[type="submit"]'),previewButton=node.querySelector('[data-repeat-preview]'),output=node.querySelector('.repeat-preview');
+    function fields(){const f=new FormData(node);return {title:f.get('title'),category:f.get('category'),important:f.get('important')==='yes',
+      startDate:f.get('startDate'),startTime:f.get('startTime'),durationMinutes:Number(f.get('durationMinutes')),weeks:Number(f.get('weeks')),mode:f.get('mode'),weekdays:f.getAll('weekday').map(Number)};}
+    function signature(){return JSON.stringify(fields());}
+    function invalidate(){ticket++;review=null;key=null;submit.dataset.blocked='true';submit.disabled=true;previewButton.disabled=false;output.textContent='内容已变化，请重新预检并核对可排日期。';}
+    invalidate();output.textContent='请填写后预检，核对可排日期再创建。';
+    node.addEventListener('input',()=>{invalidate();node.querySelector('.repeat-weekdays').hidden=fields().mode!=='weekly';});
+    previewButton.onclick=async()=>{
+      if(pending||!node.reportValidity())return;
+      invalidate();const current=++ticket,signatureBefore=signature();previewButton.disabled=true;output.textContent='正在预检…';node.querySelector('.form-error').textContent='';
+      try {
+        const data=await api('repeatPreview',{semesterId:target,plan:fields()});
+        if(!dialog.open||dialog.querySelector('form')!==node||current!==ticket||signatureBefore!==signature())return;
+        review={data,signature:signatureBefore};key=crypto.randomUUID();submit.dataset.blocked=String(data.available===0);submit.disabled=data.available===0;
+        const reason=item=>({holiday:'节假日',course:'与课程冲突',schedule:'与已有日程冲突'}[item.conflict?.kind]||item.conflict?.message);
+        output.replaceChildren();const summary=document.createElement('p');summary.textContent=`${data.from} 至 ${data.to} · 共 ${data.total} 天，可排 ${data.available} 天，跳过 ${data.skipped} 天。${data.available?'确认后创建日常项目及可排日程。':'全部冲突，不创建待办；请调整后重新预检。'}`;output.append(summary);
+        const list=document.createElement('ol');for(const item of data.items.slice(0,20)){const li=document.createElement('li');li.textContent=`${item.date} ${data.startTime}–${data.endTime} · ${item.conflict?`跳过：${reason(item)}`:'可排'}`;list.append(li);}output.append(list);
+        if(data.total>20){const rest=document.createElement('details'),label=document.createElement('summary');label.textContent=`其余 ${data.total-20} 天`;rest.append(label);for(const item of data.items.slice(20)){const p=document.createElement('p');p.textContent=`${item.date} · ${item.conflict?`跳过：${reason(item)}`:'可排'}`;rest.append(p);}output.append(rest);}
+      }catch(error){if(current===ticket&&dialog.querySelector('form')===node){output.textContent='预检失败，未写入。请调整后重试。';node.querySelector('.form-error').textContent=error.message;}}
+      finally{if(current===ticket)previewButton.disabled=false;}
+    };
+  }
   function semesterForm(create=false) {
     const state=snapshot?.state; const s=create?{name:'',firstWeekMonday:null,totalWeeks:18,holidays:[]}:state.semester;
     form(create?'新建学期':'学期设置',input('name','学期名称','text',s.name,'maxlength="100"')+input('firstWeekMonday','首周周一','date',s.firstWeekMonday)+input('totalWeeks','总周数','number',s.totalWeeks,'min="1" max="30" required')+`<label>节假日（每行：起始日期,结束日期）<textarea name="holidays" aria-label="节假日">${escape(s.holidays.map(h=>`${h.start},${h.end}`).join('\n'))}</textarea></label>`,async fields=>{
@@ -269,6 +312,7 @@ export function mountTime(calendarBody,todoBody) {
         await reorderRoutine(id,list[index+(action==='todo-up'?-1:1)]?.id);
       }
       else if(action==='todo-schedule')scheduleForm(null,id);
+      else if(action==='repeat-new')repeatForm();
       else if(action==='todo-select')gestures.enter(todo);
       else if(action==='course-new')courseForm();
       else if(action==='course-edit')courseForm(course,target.dataset.date);
