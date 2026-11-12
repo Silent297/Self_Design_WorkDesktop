@@ -6,9 +6,11 @@ import selectionCreate from '../shared/selection-create.cjs';
 import { mountCalendarGestures } from './calendar-gestures.js';
 import { mountContextMenu } from './context-menu.js';
 import calendarActions from '../shared/calendar-actions.cjs';
+import { mountCalendarClock } from './calendar-clock.js';
+import calendarClock from '../shared/calendar-clock.cjs';
 const icons = { ChevronLeft, ChevronRight, Pencil, Trash2, Pin, CalendarPlus, Check, Flag, ArrowUp, ArrowDown };
 const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const today = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const today = () => calendarClock.localDate(new Date());
 const clock = n=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
 const days=['周一','周二','周三','周四','周五','周六','周日'];
 const categories={homework:'日常任务',project:'长期任务',leisure:'休闲娱乐',review:'总结规划',errand:'临时琐事'};
@@ -18,7 +20,7 @@ const select=(name,label,options,value)=>`<label>${label}<select name="${name}" 
 export function mountTime(calendarBody,todoBody) {
   calendarBody.classList.add('time-body'); todoBody.classList.add('time-body');
   let snapshot=null, semesterId, week, type='normal', sortBy='priority', generation=0, pending=false, gridMode='halfhour';
-  let lastToday=today(); let disposed=false, dialogState=null, dragState=null, parseTimer=null, viewQueue=Promise.resolve();
+  let disposed=false, dialogState=null, dragState=null, parseTimer=null, viewQueue=Promise.resolve();
   const calendar=document.createElement('div'), todos=document.createElement('div');
   calendar.className=todos.className='time-module'; calendarBody.replaceChildren(calendar); todoBody.replaceChildren(todos);
   const notice=document.createElement('p'); notice.className='time-notice'; notice.setAttribute('role','status');
@@ -31,6 +33,7 @@ export function mountTime(calendarBody,todoBody) {
   };
   const fail=error=>{ notice.textContent=error.message; };
   const contextMenu=mountContextMenu();
+  const nowIndicator=mountCalendarClock(calendar,{snapshot:()=>snapshot,onDayChange:()=>refresh()});
   const gestures=mountCalendarGestures(calendar,{
     context:()=>({snapshot,pending,gridMode}),api,commit:async input=>{try{return await write('mutate',input);}catch(error){await refresh();throw error;}},notice:message=>{notice.textContent=message;},
     createTodo:selection=>todoForm(null,selection),
@@ -66,7 +69,7 @@ export function mountTime(calendarBody,todoBody) {
     const semesterOptions=data.semesters.map(s=>`<option value="${s.id}" ${s.id===semesterId?'selected':''}>${escape(s.name||'未命名学期')}</option>`).join('');
     calendar.innerHTML=`<div class="time-toolbar"><select aria-label="当前学期" data-control="semester" ${state?'':'disabled'}>${semesterOptions||'<option>尚无学期</option>'}</select>${button('new-semester','新建学期')}${state?button('settings','学期设置'):''}</div>`;
     if(!state){calendar.insertAdjacentHTML('beforeend','<div class="empty-state"><p>尚无学期</p></div>');todos.innerHTML='<div class="empty-state"><p>尚无学期</p></div>';return;}
-    calendar.insertAdjacentHTML('beforeend',`<div class="time-toolbar">${button('previous','上一周','','chevron-left')}<strong>第 ${data.week}/${state.semester.totalWeeks} 周</strong>${button('next','下一周','','chevron-right')}${button('this-week','本周')}${button('grid-mode',gridMode==='halfhour'?'课表视图':'半小时视图')}${button('course-new','新建课程')}${button('reset-view','恢复时间视图')}</div>`);
+    calendar.insertAdjacentHTML('beforeend',`<div class="time-toolbar">${button('previous','上一周','','chevron-left')}<strong>第 ${data.week}/${state.semester.totalWeeks} 周</strong>${button('next','下一周','','chevron-right')}${button('this-week','本周')}${button('locate-now','定位现在')}${button('grid-mode',gridMode==='halfhour'?'课表视图':'半小时视图')}${button('course-new','新建课程')}${button('reset-view','恢复时间视图')}</div>`);
     if(!data.dates.length) calendar.insertAdjacentHTML('beforeend','<div class="empty-state"><p>请在学期设置中选择首周周一</p></div>');
     else {
       const axisStart=Math.floor(Math.min(420,...data.blocks.map(block=>block.range[0]))/60)*60;
@@ -78,13 +81,14 @@ export function mountTime(calendarBody,todoBody) {
         const handles=block.entityType==='schedule'?'<span class="resize-handle start" data-resize="start" title="拖动调整开始时间"></span><span class="resize-handle end" data-resize="end" title="拖动调整结束时间"></span>':'';
         return `<button class="calendar-block ${css}" data-time="${block.entityType}-edit" data-id="${block.id}" data-date="${block.date}" title="${escape(title)} ${clock(block.range[0])}–${clock(block.range[1])}" style="grid-column:${column}/${column+1};top:${(block.range[0]-axisStart)*.9}px;height:${Math.max(20,(block.range[1]-block.range[0])*.9)}px"><span>${escape(title)}</span><small>${clock(block.range[0])}–${clock(block.range[1])}</small>${handles}</button>`;
       }).join('');
-      calendar.insertAdjacentHTML('beforeend',`<div class="calendar-scroll"><div class="calendar-days"><span></span>${data.dates.map((day,i)=>`<span class="${day===today()?'today':''}">${days[i]}<small>${day.slice(5)}</small></span>`).join('')}</div><div class="calendar-axis ${gridMode}" data-start="${axisStart}" style="height:${axisHeight+20}px">${Array.from({length:25-axisStart/60},(_,i)=>`<span class="hour-label" style="top:${i*54}px">${i+axisStart/60}:00</span>`).join('')}${data.dates.map((day,i)=>`<div class="calendar-lane ${state.semester.holidays.some(h=>h.start<=day&&day<=h.end)?'holiday':''}" style="grid-column:${i+2};height:${axisHeight}px"></div>`).join('')}${gridMode==='period'?data.periods.map(([start,end],i)=>{const min=Number(start.slice(0,2))*60+Number(start.slice(3));return `<span class="period-line" style="top:${(min-axisStart)*.9}px">${i+1} · ${start}</span>`;}).join(''):''}${blockHTML}</div></div>`);
+      calendar.insertAdjacentHTML('beforeend',`<div class="calendar-scroll"><div class="calendar-days"><span></span>${data.dates.map((day,i)=>`<span data-day="${day}" class="${day===today()?'today':''}">${days[i]}<small>${day.slice(5)}</small></span>`).join('')}</div><div class="calendar-axis ${gridMode}" data-start="${axisStart}" style="height:${axisHeight+20}px">${Array.from({length:25-axisStart/60},(_,i)=>`<span class="hour-label" style="top:${i*54}px">${i+axisStart/60}:00</span>`).join('')}${data.dates.map((day,i)=>`<div class="calendar-lane ${state.semester.holidays.some(h=>h.start<=day&&day<=h.end)?'holiday':''}" style="grid-column:${i+2};height:${axisHeight}px"></div>`).join('')}${gridMode==='period'?data.periods.map(([start,end],i)=>{const min=Number(start.slice(0,2))*60+Number(start.slice(3));return `<span class="period-line" style="top:${(min-axisStart)*.9}px">${i+1} · ${start}</span>`;}).join(''):''}${blockHTML}</div></div>`);
     }
     const list=data.todos[type];
     todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办')}</div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
     createIcons({icons});
     const scroller=calendar.querySelector('.calendar-scroll');if(scroller){scroller.scrollTop=scrollTop;scroller.scrollLeft=scrollLeft;}
     todos.querySelector('.todo-list').scrollTop=todoScroll;
+    nowIndicator.afterPaint();
   }
   function todoRow(item,index,list) {
     const routine=type==='routine';
@@ -278,7 +282,10 @@ export function mountTime(calendarBody,todoBody) {
       } else if(action==='type'){type=id;persistView();paint();}
       else if(action==='grid-mode'){gestures.exit();gridMode=gridMode==='halfhour'?'period':'halfhour';persistView();paint();}
       else if(action==='reset-view'){applyView(timeView.defaults());persistView();await refresh();}
-      else if(['previous','next','this-week'].includes(action)){gestures.exit();week=action==='this-week'?undefined:week+(action==='next'?1:-1);await refresh();}
+      else if(['previous','next','this-week','locate-now'].includes(action)){
+        gestures.exit();week=['this-week','locate-now'].includes(action)?undefined:week+(action==='next'?1:-1);await refresh();
+        if(['this-week','locate-now'].includes(action)&&!nowIndicator.locate()&&action==='locate-now')notice.textContent='当前学期没有包含今天的日期，请核对学期设置。';
+      }
     }catch(error){if(dialog.open)dialog.querySelector('.form-error').textContent=error.message;else fail(error);}
   }
   calendar.addEventListener('click',handle);todos.addEventListener('click',handle);dialog.addEventListener('click',handle);
@@ -347,8 +354,7 @@ export function mountTime(calendarBody,todoBody) {
     }catch(error){fail(error);await refresh();}
   });
   const unsubscribe=window.workbench?.onTimeChanged?.(()=>refresh());
-  const timer=setInterval(()=>{if(lastToday!==today()){lastToday=today();refresh();}},30000);
-  window.addEventListener('beforeunload',()=>{disposed=true;contextMenu.dispose();gestures.dispose();clearInterval(timer);clearTimeout(parseTimer);unsubscribe?.();},{once:true});
+  window.addEventListener('beforeunload',()=>{disposed=true;nowIndicator.dispose();contextMenu.dispose();gestures.dispose();clearTimeout(parseTimer);unsubscribe?.();},{once:true});
   (async()=>{
     try {
       const result=await window.workbench?.loadTimeView();

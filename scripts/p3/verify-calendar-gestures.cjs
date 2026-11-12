@@ -18,7 +18,10 @@ const results=[],errors=[];let app,page;
  const check=async(name,fn)=>{await fn();results.push({name,pass:true});};
  const waitSchedules=count=>page.waitForFunction(async({today,count})=>(await window.workbench.time('snapshot',{today,sortBy:'priority'})).data.state.schedules.length===count,{today,count});
  async function point(day,minute,scroll=true){
-  if(scroll)await page.locator('.calendar-scroll').evaluate((node,minute)=>{node.scrollTop=Math.max(0,(minute-420)*.9-160);},minute);
+  if(scroll)await page.locator('.calendar-scroll').evaluate((node,minute)=>{
+   const axisStart=Number(node.querySelector('.calendar-axis').dataset.start),header=node.querySelector('.calendar-days').offsetHeight;
+   node.scrollTop=Math.max(0,(minute-axisStart)*.9-Math.max(0,(node.clientHeight-header)/2));
+  },minute);
   return page.evaluate(({day,minute})=>{
    const lane=document.querySelectorAll('.calendar-lane')[day],rect=lane.getBoundingClientRect(),axisStart=Number(document.querySelector('.calendar-axis').dataset.start);
    return {x:rect.left+rect.width*.55,y:rect.top+(minute-axisStart)/(1440-axisStart)*rect.height};
@@ -65,7 +68,9 @@ const results=[],errors=[];let app,page;
    await dragSchedule(movingId,3,690,'start');await page.waitForFunction(async({today,id})=>(await window.workbench.time('snapshot',{today,sortBy:'priority'})).data.state.schedules.find(s=>s.id===id).startTime==='11:30',{today,id:movingId});assert.equal((await read()).state.schedules.find(s=>s.id===movingId).endTime,'12:30');
   });
   await check('drag-conflict-shows-preview-and-does-not-write',async()=>{
-   const before=(await read()).state.revision,block=page.locator(`.calendar-block[data-id="${movingId}"]`);await block.scrollIntoViewIfNeeded();const box=await block.boundingBox(),target=await point(1,541,false);
+   const before=(await read()).state.revision,block=page.locator(`.calendar-block[data-id="${movingId}"]`);
+   await block.locator('small').filter({hasText:'11:30–12:30'}).waitFor();
+   await block.scrollIntoViewIfNeeded();const box=await block.boundingBox(),target=await point(1,541,false);
    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(target.x,target.y,{steps:10});await page.locator('.calendar-selection.conflict').waitFor();await page.screenshot({path:path.join(runDir,'conflict-preview.png')});await page.mouse.up();await page.locator('.time-notice').filter({hasText:'CONFLICT'}).waitFor();assert.equal((await read()).state.revision,before);
   });
   await check('escape-outside-and-cross-day-selection-are-zero-write',async()=>{

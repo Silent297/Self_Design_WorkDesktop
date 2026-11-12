@@ -33,6 +33,8 @@ input,select,textarea { font:inherit; min-width:0; padding:7px 8px; border:1px s
 .calendar-block:hover .resize-handle { background:#147c7333; }
 .calendar-selection { position:absolute; left:2px; right:2px; z-index:5; pointer-events:none; border:2px dashed #147c73; border-radius:4px; background:#dff5eddd; color:#155b4e; font-size:10px; overflow:hidden; padding:2px; }
 .calendar-selection.conflict { border-color:#b13f3f; color:#a12b2b; background:#ffe9e9ed; }
+.calendar-now { position:absolute; left:50px; right:0; height:0; border-top:2px solid #d84439; z-index:4; pointer-events:none; }
+.calendar-now span { position:absolute; right:4px; top:-10px; padding:1px 4px; border-radius:3px; background:#d84439; color:white; font-size:10px; line-height:16px; }
 .calendar-mode { padding:8px 10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:#edf6f2; color:#246a59; font-size:12px; }
 .calendar-mode span { flex:1; overflow-wrap:anywhere; }
 .gesturing { user-select:none; }
