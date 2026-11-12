@@ -39,6 +39,16 @@ try {
     if (!$target) { throw 'Calendar navigation did not open the semester controls' }
     @{ pass = $true; pid = $AppPid; visible = !$window.Current.IsOffscreen; calendarOpened = $true; title = $appProcess.MainWindowTitle } |
         ConvertTo-Json | Set-Content -LiteralPath $EvidencePath -Encoding UTF8
+} catch {
+    if ($window) {
+        $nodes = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $details = foreach ($node in $nodes) {
+            try { @{ name = $node.Current.Name; type = $node.Current.ControlType.ProgrammaticName; offscreen = $node.Current.IsOffscreen; enabled = $node.Current.IsEnabled; focused = $node.Current.HasKeyboardFocus } } catch { }
+        }
+        @{ error = $_.Exception.Message; elements = @($details) } | ConvertTo-Json -Depth 5 |
+            Set-Content -LiteralPath "$EvidencePath.failure.json" -Encoding UTF8
+    }
+    throw
 } finally {
     $appProcess.Refresh()
     if (!$appProcess.HasExited) { $appProcess.CloseMainWindow() | Out-Null; $appProcess.WaitForExit(5000) | Out-Null }

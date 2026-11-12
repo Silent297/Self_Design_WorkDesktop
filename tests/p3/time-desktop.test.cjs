@@ -72,3 +72,10 @@ test('desktop time: selected-week badges and uncapped scores are derived, not pe
  const b=good(svc.call('snapshot',{semesterId:a.state.semester.id,today:'2026-11-12',sortBy:'priority',week:2}));
  assert.equal(b.todos.normal[0].scheduledInWeek,false);assert.equal(b.state.revision,before);assert.equal(Object.hasOwn(b.state.todos[0],'scheduledInWeek'),false);
 });
+test('desktop time: conflict preview is read-only and excludes the moved record itself',t=>{
+ const svc=setup(t);seed(svc);const todoId=randomUUID(),scheduleId=randomUUID();
+ good(mutate(svc,[{entityType:'todo',entityId:todoId,op:'create',after:{title:'预览目标'}},{entityType:'schedule',entityId:scheduleId,op:'create',after:{todoId,date:'2026-11-12',startPeriod:1,endPeriod:1,startTime:'09:00',endTime:'10:00'}}]));
+ const state=read(svc).state,input={semesterId:state.semester.id,candidate:{entityType:'schedule',entityId:scheduleId,baseVersion:1,op:'update',after:{startTime:'09:30',endTime:'10:30'}}};
+ good(svc.call('conflicts',input));assert.deepEqual(read(svc).state,state);
+ assert.equal(svc.call('conflicts',{...input,candidate:{entityType:'schedule',op:'create',after:{todoId,date:'2026-11-12',startPeriod:1,endPeriod:1,startTime:'09:30',endTime:'10:30'}}}).error.code,'CONFLICT');assert.deepEqual(read(svc).state,state);
+});

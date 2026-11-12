@@ -26,6 +26,16 @@ input,select,textarea { font:inherit; min-width:0; padding:7px 8px; border:1px s
 .calendar-block.failed { background:#fde7e7; color:#a33a3a; border-color:#e8b0b0; }
 .calendar-block.done { opacity:.55; text-decoration:line-through; }
 .calendar-block.important { background:#fff0df; border-color:#e6be8e; }
+.calendar-axis { touch-action:none; }
+.calendar-block[data-time="schedule-edit"] { cursor:grab; }
+.calendar-block .resize-handle { position:absolute; left:0; right:0; height:6px; cursor:ns-resize; z-index:2; }
+.resize-handle.start { top:0; } .resize-handle.end { bottom:0; }
+.calendar-block:hover .resize-handle { background:#147c7333; }
+.calendar-selection { position:absolute; left:2px; right:2px; z-index:5; pointer-events:none; border:2px dashed #147c73; border-radius:4px; background:#dff5eddd; color:#155b4e; font-size:10px; overflow:hidden; padding:2px; }
+.calendar-selection.conflict { border-color:#b13f3f; color:#a12b2b; background:#ffe9e9ed; }
+.calendar-mode { padding:8px 10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:#edf6f2; color:#246a59; font-size:12px; }
+.calendar-mode span { flex:1; overflow-wrap:anywhere; }
+.gesturing { user-select:none; }
 .todo-types { display:flex; flex-wrap:wrap; gap:3px; padding:8px; border-bottom:1px solid #edf0f2; }
 .todo-types button { padding:7px; font-size:11px; border-color:transparent; }
 .todo-types [aria-selected="true"] { background:#e7f1fb; color:#246da6; }

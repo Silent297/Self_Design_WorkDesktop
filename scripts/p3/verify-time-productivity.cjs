@@ -10,7 +10,7 @@ const results=[],errors=[];let app,page;
  const env={...process.env,P3_USER_DATA:profile};delete env.ELECTRON_RUN_AS_NODE;
  const launch=async()=>{
   app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));
-  await page.waitForSelector('.module-entry');await page.waitForFunction(()=>!document.querySelector('#app').inert);await page.waitForSelector('[data-time="new-semester"]',{state:'attached'});
+  await page.waitForSelector('.module-entry',{state:'attached'});await page.waitForFunction(()=>!document.querySelector('#app').inert);await page.waitForSelector('[data-time="new-semester"]',{state:'attached'});
  };
  const command=action=>page.locator(`[data-time="${action}"]`).first().click();
  const label=name=>page.getByLabel(name,{exact:true});

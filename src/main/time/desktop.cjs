@@ -15,6 +15,7 @@ function createDesktopTime(filename) {
     reorderTodos: input => trusted.reorderTodos(input),
     updateSchedulesByTodo: input => trusted.updateSchedulesByTodo(input),
     markCourseDone: input => trusted.markCourseDone(input),
+    conflicts: input => trusted.conflicts(input),
     snapshot(input) {
       object(input, ['semesterId', 'today', 'sortBy', 'week']); date(input.today);
       check(['priority','urgency','importance'].includes(input.sortBy), 'Invalid sort mode');

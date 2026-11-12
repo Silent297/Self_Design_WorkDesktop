@@ -8,7 +8,7 @@ const now=new Date(),today=localDate(now),start=new Date(now);start.setDate(star
 const results=[],errors=[];let app,page;
 (async()=>{
  const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
- const launch=async()=>{app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));await page.waitForSelector('.module-entry');await page.waitForFunction(()=>!document.querySelector('#app').inert);};
+ const launch=async()=>{app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));await page.waitForSelector('.module-entry',{state:'attached'});await page.waitForFunction(()=>!document.querySelector('#app').inert);};
  const command=action=>page.locator(`[data-time="${action}"]`).first().click();
  const save=()=>page.locator('dialog[open]').getByRole('button',{name:'保存',exact:true}).click();
  const closed=()=>page.waitForFunction(()=>!document.querySelector('dialog').open);
