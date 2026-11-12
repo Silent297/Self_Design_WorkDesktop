@@ -17,7 +17,7 @@ async function check(name,fn) { await fn(); results.push({name,pass:true}); }
     await check('layout-unit-tests',async()=>{
       const run=require('node:child_process').spawnSync(process.execPath,['--test','--test-reporter=tap','tests/p3/*.test.cjs'],{cwd:root,encoding:'utf8',windowsHide:true,timeout:30000});
       fs.writeFileSync(path.join(runDir,'unit-tests.log'),(run.stdout||'')+(run.stderr||''),{flag:'wx'});
-      assert.equal(run.status,0); assert.match(run.stdout,/# pass 17/);
+      assert.equal(run.status,0); assert.match(run.stdout,/# fail 0/); assert.match(run.stdout,/# skipped 0/);
     });
     app = await launch(); const page = await app.firstWindow(); const errors = [];
     environment = await app.evaluate(({screen})=>({versions:process.versions,display:screen.getPrimaryDisplay()}));

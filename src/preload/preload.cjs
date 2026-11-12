@@ -6,4 +6,10 @@ contextBridge.exposeInMainWorld('p2', {
 contextBridge.exposeInMainWorld('workbench', {
   loadLayout: () => ipcRenderer.invoke('layout:read'),
   saveLayout: state => ipcRenderer.invoke('layout:write', state),
+  time: (method, input) => ipcRenderer.invoke('time:call', method, input),
+  onTimeChanged: listener => {
+    const handler = (_event, payload) => listener(payload);
+    ipcRenderer.on('time:changed', handler);
+    return () => ipcRenderer.removeListener('time:changed', handler);
+  },
 });

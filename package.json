@@ -12,6 +12,7 @@
     "test": "node --test tests/p2/*.test.cjs",
     "test:layout": "node --test tests/p3/*.test.cjs",
     "verify:layout": "node scripts/p3/verify-layout.cjs",
+    "verify:time": "node scripts/p3/verify-time-ui.cjs",
     "verify:foundation": "node scripts/p2/verify-foundation.mjs",
     "package:dir": "npm run build:renderer && electron-builder --dir",
     "smoke:packaged": "node scripts/p2/run-packaged-smoke.mjs"

@@ -56,6 +56,19 @@ function createWindow() {
   const preferences = createPreferences(path.join(app.getPath('userData'), 'workbench-layout'));
   const allowed = event => event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
     && event.senderFrame.url === trustedURL;
+  let time;
+  ipcMain.handle('time:call', (event, method, input) => {
+    if (!allowed(event)) return { ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'} };
+    try {
+      if (!time) {
+        fs.mkdirSync(app.getPath('userData'),{recursive:true});
+        time = require('./time/desktop.cjs').createDesktopTime(path.join(app.getPath('userData'),'time-workbench.sqlite'));
+        time.subscribe(change => { if (!win.isDestroyed()) win.webContents.send('time:changed',change); });
+      }
+      return time.call(method,input);
+    } catch { return {ok:false,error:{code:'STORAGE_ERROR',message:'时间数据库无法打开，请保留原文件并检查恢复。'}}; }
+  });
+  win.on('closed', () => { time?.close(); time = null; });
   for (const [channel, fn] of [['layout:read', () => preferences.read()], ['layout:write', input => preferences.write(input)]]) {
     ipcMain.handle(channel, (event, input) => {
       if (!allowed(event)) return { ok: false, error: 'PERMISSION_DENIED' };

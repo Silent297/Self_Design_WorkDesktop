@@ -1,5 +1,6 @@
 import { createIcons, CalendarDays, ListTodo, NotebookPen, Bot, House, Maximize2, Minimize2, X, RotateCcw, PanelLeftClose } from 'lucide';
 import layout from '../shared/layout.cjs';
+import { mountTime } from './time.js';
 
 const registry = [
   { id: 'calendar', name: '日程', icon: 'calendar-days', color: 'green', status: '时间服务未接入' },
@@ -62,12 +63,14 @@ function render() {
   for (const button of document.querySelectorAll('nav button')) button.setAttribute('aria-pressed', String(state.open.includes(button.dataset.id)));
   resize(); createIcons({ icons });
 }
+mountTime(modules.get('calendar').querySelector('.panel-body'), modules.get('todos').querySelector('.panel-body'));
 function resize() {
   const panels = document.getElementById('panels');
   const width = panels.clientWidth;
   const height = panels.clientHeight;
   const h = Math.min(Math.max(width * state.horizontal, 440), Math.max(440, width - 308));
-  const v = Math.min(Math.max(height * state.vertical, 150), Math.max(150, height - 158));
+  const minTop = document.querySelector('#top-slot [data-module="todos"]') ? Math.min(280, Math.max(150, height - 158)) : 150;
+  const v = Math.min(Math.max(height * state.vertical, minTop), Math.max(minTop, height - 158));
   panels.style.setProperty('--left-width', `${h}px`);
   panels.style.setProperty('--top-height', `${v}px`);
   for (const [id, value, min, max] of [['vertical-divider',state.horizontal,35,75],['horizontal-divider',state.vertical,25,75]]) {
