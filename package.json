@@ -19,6 +19,7 @@
     "verify:calendar-menus": "node scripts/p3/verify-calendar-menus.cjs",
     "verify:calendar-clock": "node scripts/p3/verify-calendar-clock.cjs",
     "verify:repeat": "node scripts/p3/verify-repeat.cjs",
+    "verify:transfer": "node scripts/p3/verify-transfer.cjs",
     "verify:launch": "node scripts/p3/verify-launch.cjs",
     "verify:foundation": "node scripts/p2/verify-foundation.mjs",
     "package:dir": "npm run build:renderer && electron-builder --dir",

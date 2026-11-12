@@ -8,6 +8,7 @@ import { mountContextMenu } from './context-menu.js';
 import calendarActions from '../shared/calendar-actions.cjs';
 import { mountCalendarClock } from './calendar-clock.js';
 import calendarClock from '../shared/calendar-clock.cjs';
+import { mountTransfers } from './transfer-ui.js';
 const icons = { ChevronLeft, ChevronRight, Pencil, Trash2, Pin, CalendarPlus, Check, Flag, ArrowUp, ArrowDown };
 const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => calendarClock.localDate(new Date());
@@ -33,6 +34,7 @@ export function mountTime(calendarBody,todoBody) {
   };
   const fail=error=>{ notice.textContent=error.message; };
   const contextMenu=mountContextMenu();
+  const transfers=mountTransfers({dialog,form,isBusy:()=>pending,setBusy:value=>pending=value,refresh:async()=>{semesterId=undefined;week=undefined;await refresh();},notice,currentSemester:()=>semesterId});
   const nowIndicator=mountCalendarClock(calendar,{snapshot:()=>snapshot,onDayChange:()=>refresh()});
   const gestures=mountCalendarGestures(calendar,{
     context:()=>({snapshot,pending,gridMode}),api,commit:async input=>{try{return await write('mutate',input);}catch(error){await refresh();throw error;}},notice:message=>{notice.textContent=message;},
@@ -67,7 +69,7 @@ export function mountTime(calendarBody,todoBody) {
     const data=snapshot, state=data.state;
     for(const id of ['calendar','todos'])document.querySelector(`.module-entry[data-id="${id}"] small`).textContent=state?'本地时间库':'待创建学期';
     const semesterOptions=data.semesters.map(s=>`<option value="${s.id}" ${s.id===semesterId?'selected':''}>${escape(s.name||'未命名学期')}</option>`).join('');
-    calendar.innerHTML=`<div class="time-toolbar"><select aria-label="当前学期" data-control="semester" ${state?'':'disabled'}>${semesterOptions||'<option>尚无学期</option>'}</select>${button('new-semester','新建学期')}${state?button('settings','学期设置'):''}</div>`;
+    calendar.innerHTML=`<div class="time-toolbar"><select aria-label="当前学期" data-control="semester" ${state?'':'disabled'}>${semesterOptions||'<option>尚无学期</option>'}</select>${button('new-semester','新建学期')}${state?button('settings','学期设置'):''}${button('import','导入')}${button('export','导出','','',!state)}${button('import-history','导入记录')}</div>`;
     if(!state){calendar.insertAdjacentHTML('beforeend','<div class="empty-state"><p>尚无学期</p></div>');todos.innerHTML='<div class="empty-state"><p>尚无学期</p></div>';return;}
     calendar.insertAdjacentHTML('beforeend',`<div class="time-toolbar">${button('previous','上一周','','chevron-left')}<strong>第 ${data.week}/${state.semester.totalWeeks} 周</strong>${button('next','下一周','','chevron-right')}${button('this-week','本周')}${button('locate-now','定位现在')}${button('grid-mode',gridMode==='halfhour'?'课表视图':'半小时视图')}${button('course-new','新建课程')}${button('reset-view','恢复时间视图')}</div>`);
     if(!data.dates.length) calendar.insertAdjacentHTML('beforeend','<div class="empty-state"><p>请在学期设置中选择首周周一</p></div>');
@@ -301,6 +303,9 @@ export function mountTime(calendarBody,todoBody) {
     const course=state?.courses.find(c=>c.id===id);
     try {
       if(action==='new-semester')semesterForm(true);
+      else if(action==='import')transfers.openImport();
+      else if(action==='export')transfers.openExport();
+      else if(action==='import-history')await transfers.openHistory();
       else if(action==='settings')semesterForm();
       else if(action==='semester-delete')deleteSemester(state);
       else if(action==='todo-new')todoForm();

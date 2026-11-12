@@ -72,6 +72,11 @@ input,select,textarea { font:inherit; min-width:0; padding:7px 8px; border:1px s
 .repeat-weekdays label { flex-direction:row; align-items:center; }
 .repeat-preview { max-height:min(240px,35dvh); overflow:auto; font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
 .repeat-preview ol { margin:8px 0; padding-left:24px; }
+.transfer-wide, .transfer-report { grid-column:1/-1; min-width:0; }
+.transfer-report, .transfer-history { max-height:240px; overflow:auto; font-size:12px; overflow-wrap:anywhere; }
+.transfer-report pre { white-space:pre-wrap; font-size:11px; }
+.transfer-history button { display:block; width:100%; text-align:left; margin-bottom:6px; overflow-wrap:anywhere; }
+.time-dialog:has(.transfer-report) footer { position:sticky; bottom:-24px; background:white; padding:8px 0; }
 .quick-hint { margin:0; color:#6d7c80; font-size:11px; line-height:1.6; }
 .form-error { font-size:12px; color:#ad3535; overflow-wrap:anywhere; }
 .time-dialog footer { display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; margin-top:18px; }

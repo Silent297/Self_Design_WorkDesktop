@@ -47,6 +47,8 @@ function createDesktopTime(filename) {
       } catch(error) { return {ok:false,error:{code:error.code || 'INTERNAL',message:error.code ? error.message : 'Desktop time service failed'}}; }
     },
     subscribe: listener => service.subscribe(listener),
+    migration: trusted.migration,
+    backupTo: filename => service.backupTo(filename),
     close: () => service.close(),
   };
 }

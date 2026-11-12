@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { runSqliteSmoke } = require('./sqlite-smoke.cjs');
@@ -89,18 +89,26 @@ function createWindow() {
   win.webContents.on('preload-error', (_event, _file, error) => startupFailed('preload', error));
   win.webContents.on('render-process-gone', (_event, details) => startupFailed('renderer-process', details.reason));
   let time;
-  ipcMain.handle('time:call', (event, method, input) => {
-    if (!allowed(event)) return { ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'} };
-    try {
+  function getTime() {
       if (!time) {
         fs.mkdirSync(app.getPath('userData'),{recursive:true});
         time = require('./time/desktop.cjs').createDesktopTime(path.join(app.getPath('userData'),'time-workbench.sqlite'));
         time.subscribe(change => { if (!win.isDestroyed()) win.webContents.send('time:changed',change); });
       }
-      return time.call(method,input);
+      return time;
+  }
+  const transfer=require('./transfer.cjs').createTransfer({getTime,dialog,parent:win,privateDirectory:app.getPath('userData')});
+  ipcMain.handle('transfer:call',(event,method,input)=>{
+    if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};
+    return transfer.call(method,input);
+  });
+  ipcMain.handle('time:call', (event, method, input) => {
+    if (!allowed(event)) return { ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'} };
+    try {
+      return getTime().call(method,input);
     } catch { return {ok:false,error:{code:'STORAGE_ERROR',message:'时间数据库无法打开，请保留原文件并检查恢复。'}}; }
   });
-  win.on('closed', () => { clearTimeout(startupTimer); time?.close(); time = null; });
+  win.on('closed', () => { clearTimeout(startupTimer); transfer.dispose();time?.close(); time = null; });
   for (const [channel, fn] of [['layout:read', () => preferences.read()], ['layout:write', input => preferences.write(input)]]) {
     ipcMain.handle(channel, (event, input) => {
       if (!allowed(event)) return { ok: false, error: 'PERMISSION_DENIED' };
