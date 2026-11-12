@@ -2,6 +2,11 @@ import { EditorView, basicSetup } from 'codemirror';
 import { markdown } from '@codemirror/lang-markdown';
 import MarkdownIt from 'markdown-it';
 
+if (!new URLSearchParams(location.search).has('smoke')) {
+  import('./workspace.js');
+} else {
+document.getElementById('app').innerHTML = '<main class="smoke-layout"><section><div id="editor"></div></section><section id="preview"></section></main>';
+
 const source = [
   '# P2-01 smoke',
   '',
@@ -60,4 +65,5 @@ try {
   }, 50);
 } catch (error) {
   report({ pass: false, error: String(error?.stack || error) });
+}
 }

@@ -2,9 +2,12 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { runSqliteSmoke } = require('./sqlite-smoke.cjs');
+const { createPreferences } = require('./layout-preferences.cjs');
+const { pathToFileURL } = require('node:url');
 
 const smokeOut = process.env.P2_SMOKE_OUT || '';
 const isSmoke = Boolean(smokeOut);
+if (process.env.P3_USER_DATA || !isSmoke) app.setPath('userData', process.env.P3_USER_DATA || path.join(app.getPath('appData'), 'SelfDesignWorkDesktopP3'));
 
 function writeEvidence(result, exitCode) {
   if (!smokeOut) return;
@@ -37,6 +40,8 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    minWidth: 820,
+    minHeight: 600,
     show: !isSmoke || process.env.P2_SHOW === '1',
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'preload.cjs'),
@@ -46,7 +51,21 @@ function createWindow() {
     },
   });
 
-  win.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'));
+  const page = path.join(app.getAppPath(), 'dist', 'index.html');
+  const trustedURL = pathToFileURL(page).href;
+  const preferences = createPreferences(path.join(app.getPath('userData'), 'workbench-layout'));
+  const allowed = event => event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
+    && event.senderFrame.url === trustedURL;
+  for (const [channel, fn] of [['layout:read', () => preferences.read()], ['layout:write', input => preferences.write(input)]]) {
+    ipcMain.handle(channel, (event, input) => {
+      if (!allowed(event)) return { ok: false, error: 'PERMISSION_DENIED' };
+      try { return { ok: true, data: fn(input) }; }
+      catch { return { ok: false, error: 'LAYOUT_ERROR' }; }
+    });
+  }
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.loadFile(page, isSmoke ? { query: { smoke: '1' } } : {});
 
   if (!isSmoke) return;
 

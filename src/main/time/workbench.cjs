@@ -1,0 +1,844 @@
+const { randomUUID } = require('node:crypto');
+const { Storage } = require('../storage/database.cjs');
+const { createNotes, relative } = require('../files/notes.cjs');
+const { createMigration } = require('../migration/service.cjs');
+const { ServiceError, fail, check, object, text, integer, uuid, date, FIELDS, normalize,
+  validateState, freeSlots, score, canonical, hash, pick } = require('./rules.cjs');
+
+const clone = value => JSON.parse(JSON.stringify(value));
+const entityList = (state, type) => state[`${type}s`];
+const baseProposalView = row => ({
+  id: row.id, sessionId: row.session_id, semesterId: row.semester_id,
+  revision: row.revision, contentHash: row.content_hash, status: row.status,
+  baseRevision: row.base_revision, baseVersions: JSON.parse(row.base_versions_json),
+  changes: JSON.parse(row.changes_json), preview: JSON.parse(row.preview_json),
+  executionId: row.execution_id, version: row.version,
+});
+function errorResult(error) {
+  const known = error instanceof ServiceError;
+  const busy = /database is locked|database is busy/i.test(error.message);
+  return { ok: false, error: {
+    code: known ? error.code : busy ? 'CONFLICT' : 'INTERNAL',
+    message: known ? error.message : busy ? 'Database is busy; retry after refreshing' : 'Internal service error',
+    details: known ? error.details : {}, retryable: busy,
+  } };
+}
+
+function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
+  check(typeof filename === 'string' && filename.length > 0, 'An explicit database filename is required');
+  const store = new Storage(filename);
+  let notes;
+  try {
+    notes = files ? createNotes(files) : null;
+    if (notes) store.transaction(() => {
+      const value = canonical(notes.roots);
+      const prior = store.db.prepare("SELECT value FROM app_settings WHERE key='notes_storage'").get();
+      if (prior && prior.value !== value) fail('PERMISSION_DENIED', 'Notes and private storage do not match the persisted authorization');
+      if (!prior) store.db.prepare("INSERT INTO app_settings VALUES('notes_storage',?)").run(value);
+    });
+  } catch (error) { store.close(); throw error; }
+  const listeners = new Set();
+  let queued = [];
+  const notify = event => queued.push(Object.freeze(event));
+  const exposed = (fn, onError = null, writing = true) => (...args) => {
+    queued = [];
+    try {
+      const result = store.transaction(() => {
+        if (writing) store.assertWritable();
+        return fn(...args);
+      });
+      if (result instanceof ServiceError) throw result;
+      const events = queued;
+      queued = [];
+      for (const event of events) {
+        for (const listener of listeners) {
+          try { listener(event); } catch { /* A view failure must not turn a committed write into a retry. */ }
+        }
+      }
+      return { ok: true, data: result };
+    } catch (error) {
+      queued = [];
+      if (onError) {
+        try { store.transaction(() => onError(error, ...args)); }
+        catch { /* Failure to record diagnostics must never disguise the original failure. */ }
+      }
+      return errorResult(error);
+    }
+  };
+  const reading = fn => exposed(fn, null, false);
+  function noteService() {
+    if (!notes) fail('PERMISSION_DENIED', 'No note directory has been explicitly authorized');
+    return notes;
+  }
+  const fileChanges = row => JSON.parse(row.changes_json).filter(c => c.entityType === 'file');
+  function operation(id) {
+    return store.db.prepare('SELECT * FROM file_operations WHERE execution_id=?').get(id);
+  }
+  function proposalView(row) {
+    const view = baseProposalView(row);
+    const changes = fileChanges(row);
+    if (changes.length) view.filePreviews = changes.map(c => noteService().preview(c));
+    const journal = row.execution_id ? operation(row.execution_id) : null;
+    if (journal && ['active', 'needs_recovery'].includes(journal.status)) view.status = 'needs_recovery';
+    if (journal?.status === 'recovered') view.status = 'failed';
+    return view;
+  }
+  function rowFor(id) {
+    uuid(id);
+    const row = store.db.prepare('SELECT * FROM proposals WHERE id=?').get(id);
+    if (!row) fail('NOT_FOUND', 'Proposal not found');
+    return row;
+  }
+  function expected(actual, version) {
+    integer(version, 1, Number.MAX_SAFE_INTEGER, 'expectedVersion');
+    if (actual !== version) fail('STALE_VERSION', 'Entity version changed', { actualVersion: actual });
+  }
+  function load(id) {
+    uuid(id);
+    return store.load(id);
+  }
+  function changed(state, diffs = []) {
+    notify({ type: 'time.changed', semesterId: state.semester.id, revision: state.revision,
+      changes: diffs.map(c => ({ entityType: c.type, entityId: c.id, version: c.after?.version ?? null })) });
+  }
+  function newId(id) {
+    uuid(id);
+    check(!store.clock(id), 'Entity IDs cannot be reused');
+    return id;
+  }
+  function actions(before, changes, allowEmpty = false) {
+    check(Array.isArray(changes) && (allowEmpty || changes.length > 0) && changes.length <= 500, 'Expected 1-500 changes');
+    const state = clone(before);
+    const prepared = [];
+    for (const input of changes) {
+      object(input, ['entityType', 'entityId', 'op', 'baseVersion', 'after'], 'change');
+      const { entityType: type, op } = input;
+      check(['course', 'todo', 'schedule'].includes(type), 'Unsupported entityType');
+      check(['create', 'update', 'delete'].includes(op), 'Invalid operation');
+      const list = entityList(state, type);
+      let id = input.entityId;
+      let item;
+      if (op === 'create') {
+        check(input.baseVersion === undefined, 'Creates cannot carry baseVersion');
+        id = newId(id ?? randomUUID());
+        check(![...state.courses, ...state.todos, ...state.schedules].some(i => i.id === id), 'Duplicate entity ID in batch');
+        let patch = input.after;
+        object(patch, FIELDS[type], `${type} patch`);
+        if (type === 'todo' && patch.order === undefined) {
+          patch = { ...patch, order: 1 + Math.max(-1, ...state.todos.filter(t => t.todoType === (patch.todoType ?? 'normal')).map(t => t.order)) };
+        }
+        if (type === 'schedule' && patch.important === undefined) {
+          patch = { ...patch, important: state.todos.find(t => t.id === patch.todoId)?.important ?? false };
+        }
+        item = { ...normalize(type, patch), id, semesterId: state.semester.id, version: 1 };
+        list.push(item);
+      } else {
+        uuid(id);
+        const index = list.findIndex(i => i.id === id);
+        if (index < 0) fail('NOT_FOUND', 'Entity not found in target semester', { entityType: type, entityId: id });
+        expected(list[index].version, input.baseVersion);
+        if (op === 'delete') {
+          check(input.after === undefined, 'Deletes cannot carry after');
+          list.splice(index, 1);
+          if (type === 'todo') state.schedules = state.schedules.filter(s => s.todoId !== id);
+        } else {
+          check(Object.keys(input.after ?? {}).length > 0, 'Update patch cannot be empty');
+          item = normalize(type, input.after, list[index]);
+          list[index] = item;
+        }
+      }
+      prepared.push({ entityType: type, entityId: id, op,
+        ...(op === 'create' ? {} : { baseVersion: input.baseVersion }),
+        ...(op === 'delete' ? {} : { after: pick(item, FIELDS[type]) }) });
+    }
+    validateState(state);
+    return { state, changes: prepared };
+  }
+  function preview(before, after) {
+    const diffs = [];
+    for (const type of ['course', 'todo', 'schedule']) {
+      const a = entityList(before, type);
+      const b = entityList(after, type);
+      for (const id of new Set([...a, ...b].map(i => i.id))) {
+        const left = a.find(i => i.id === id) ?? null;
+        const right = b.find(i => i.id === id) ?? null;
+        if (canonical(left) !== canonical(right)) {
+          diffs.push({ entityType: type, entityId: id, op: !left ? 'create' : !right ? 'delete' : 'update',
+            before: left, after: right, baseVersion: left?.version ?? null });
+        }
+      }
+    }
+    check(diffs.length > 0, 'Batch has no business changes');
+    return { summary: `${diffs.length} business changes`, warnings: [], changes: diffs };
+  }
+  function makePayload(sessionId, semesterId, changes) {
+    check(Array.isArray(changes) && changes.length > 0 && changes.length <= 500, 'Expected 1-500 changes');
+    const before = load(semesterId);
+    const fileInputs = changes.filter(c => c?.entityType === 'file');
+    const paths = fileInputs.map(c => relative(c.path).toLowerCase());
+    check(new Set(paths).size === paths.length, 'Duplicate file paths in a proposal');
+    const preparedFiles = fileInputs.map(c => noteService().prepare(c));
+    const next = actions(before, changes.filter(c => c?.entityType !== 'file'), preparedFiles.length > 0);
+    const review = next.changes.length ? preview(before, next.state) : { summary: '', warnings: [], changes: [] };
+    for (const item of preparedFiles) review.changes.push({ entityType: 'file', entityId: item.path, op: item.op,
+      before: { sha256: item.baseHash }, after: { sha256: item.afterHash }, baseVersion: null });
+    review.summary = `${review.changes.length} changes`;
+    return {
+      sessionId, semesterId, baseRevision: before.revision,
+      baseVersions: Object.fromEntries([before.semester, ...before.courses, ...before.todos, ...before.schedules].map(i => [i.id, i.version])),
+      changes: [...next.changes, ...preparedFiles], preview: review,
+    };
+  }
+  function saveRevision(id, revision, payload) {
+    const contentHash = hash({ id, revision, ...payload });
+    const now = new Date().toISOString();
+    store.db.prepare('INSERT INTO proposal_revisions VALUES(?,?,?,?,?)').run(id, revision, contentHash, canonical(payload), now);
+    for (const [seq, diff] of payload.preview.changes.entries()) {
+      store.db.prepare('INSERT INTO proposal_changes VALUES(?,?,?,?,?,?,?,?,?)').run(id, revision, seq,
+        diff.entityType, diff.entityId, diff.op, canonical(diff.before), canonical(diff.after), diff.baseVersion);
+    }
+    return contentHash;
+  }
+  function binding(input, extra = []) {
+    object(input, ['id', 'revision', 'contentHash', ...extra]);
+    const row = rowFor(input.id);
+    integer(input.revision, 1, Number.MAX_SAFE_INTEGER, 'revision');
+    text(input.contentHash, 80, 'contentHash');
+    if (row.revision !== input.revision || row.content_hash !== input.contentHash) {
+      fail('STALE_VERSION', 'Proposal revision or hash changed');
+    }
+    const payload = { sessionId: row.session_id, semesterId: row.semester_id, baseRevision: row.base_revision,
+      baseVersions: JSON.parse(row.base_versions_json), changes: JSON.parse(row.changes_json), preview: JSON.parse(row.preview_json) };
+    const historical = store.db.prepare('SELECT content_hash,payload_json FROM proposal_revisions WHERE proposal_id=? AND revision=?').get(row.id, row.revision);
+    if (hash({ id: row.id, revision: row.revision, ...payload }) !== row.content_hash
+      || historical?.content_hash !== row.content_hash || historical.payload_json !== canonical(payload)) {
+      fail('CONFLICT', 'Proposal content failed integrity verification');
+    }
+    return row;
+  }
+  function invalidate(row) {
+    store.db.prepare("UPDATE proposals SET status='invalidated',approved_at=NULL,approved_by=NULL,version=version+1 WHERE id=?").run(row.id);
+    store.audit('workbench', 'invalidate', 'proposal', row.id);
+    return new ServiceError('STALE_VERSION', 'Semester changed; revise and review the proposal again');
+  }
+  function currentBase(row) {
+    const exists = store.db.prepare('SELECT business_revision FROM semesters WHERE id=?').get(row.semester_id);
+    return exists?.business_revision === row.base_revision;
+  }
+  function validateFiles(row) {
+    noteService().preflight(fileChanges(row));
+  }
+  function existingExecution(key, requestHash) {
+    text(key, 200, 'idempotencyKey');
+    const row = store.db.prepare('SELECT * FROM executions WHERE idempotency_key=?').get(key);
+    if (!row) return null;
+    check(row.request_hash === requestHash, 'Idempotency key was already used for different content');
+    if (row.status === 'failed') fail('CONFLICT', 'Execution failed; review a new proposal', { executionId: row.id });
+    return JSON.parse(row.result_json);
+  }
+  function commitBatch({ before, next, key, requestHash, proposalId = null, actor }) {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const diffs = store.persist(before, next);
+    const result = { executionId: id, proposalId, semesterId: next.semester.id, revision: next.revision,
+      changes: diffs.map(c => ({ entityType: c.type, entityId: c.id, version: c.after?.version ?? null })) };
+    store.db.prepare(`INSERT INTO executions
+      (id,proposal_id,semester_id,idempotency_key,request_hash,status,started_at,finished_at,result_json,changes_json)
+      VALUES(?,?,?,?,?,'applied',?,?,?,?)`).run(id, proposalId, next.semester.id, key, requestHash,
+      now, now, canonical(result), canonical(diffs));
+    store.audit(actor, 'execute', 'execution', id, before, next);
+    changed(next, diffs);
+    return result;
+  }
+  function manual(input) {
+    object(input, ['semesterId', 'changes', 'idempotencyKey', 'expectedRevision']);
+    const requestHash = hash({ kind: 'manual', ...input });
+    const receipt = existingExecution(input.idempotencyKey, requestHash);
+    if (receipt) return receipt;
+    const before = load(input.semesterId);
+    expected(before.revision, input.expectedRevision);
+    const next = actions(before, input.changes).state;
+    preview(before, next);
+    return commitBatch({ before, next, key: input.idempotencyKey, requestHash, actor: 'user' });
+  }
+  function inverseState(execution) {
+    if (!store.db.prepare('SELECT id FROM semesters WHERE id=?').get(execution.semester_id)) {
+      fail('CONFLICT', 'Target semester was deleted after execution');
+    }
+    const before = load(execution.semester_id);
+    const next = clone(before);
+    for (const diff of JSON.parse(execution.changes_json)) {
+      const current = entityList(before, diff.type).find(e => e.id === diff.id) ?? null;
+      if (canonical(current) !== canonical(diff.after) || store.clock(diff.id)?.version !== diff.afterClock) {
+        fail('CONFLICT', 'Changed entities cannot be overwritten during compensation');
+      }
+      const list = entityList(next, diff.type);
+      const index = list.findIndex(e => e.id === diff.id);
+      if (index >= 0) list.splice(index, 1);
+      if (diff.before) list.push(clone(diff.before));
+    }
+    validateState(next);
+    return { before, next };
+  }
+  function completeFiles(id, recovery) {
+    return store.transaction(() => {
+      const journal = operation(id);
+      if (!journal || !['active', 'needs_recovery'].includes(journal.status)) fail('CONFLICT', 'Operation is not awaiting recovery');
+      const service = noteService();
+      if (journal.roots_json !== canonical(service.roots)) fail('PERMISSION_DENIED', 'Recovery roots changed');
+      const execution = store.db.prepare('SELECT * FROM executions WHERE id=?').get(id);
+      const changes = JSON.parse(journal.files_json);
+      const undo = journal.direction === 'undo';
+      const compensating = recovery && !undo;
+      service.preflight(changes, recovery, undo);
+      const inverse = compensating ? inverseState(execution) : null;
+      for (const change of changes) {
+        service.replace(change, undo || compensating, recovery, fault);
+        fault('after-file', change.path);
+      }
+      let revision = load(execution.semester_id).revision;
+      if (inverse && JSON.parse(execution.changes_json).length) {
+        const diffs = store.persist(inverse.before, inverse.next);
+        revision = inverse.next.revision;
+        changed(inverse.next, diffs);
+      }
+      const status = undo ? 'undone' : compensating ? 'recovered' : 'applied';
+      const result = { executionId: id, proposalId: execution.proposal_id, semesterId: execution.semester_id, status, revision,
+        files: changes.map(c => ({ path: c.path, sha256: undo || compensating ? c.baseHash : c.afterHash })) };
+      store.db.prepare('UPDATE file_operations SET status=?,error_json=NULL,updated_at=? WHERE execution_id=?')
+        .run(status, new Date().toISOString(), id);
+      if (undo) store.db.prepare("UPDATE executions SET status='undone',undo_result_json=? WHERE id=?").run(canonical(result), id);
+      else store.db.prepare('UPDATE executions SET status=?,finished_at=?,result_json=?,error_json=? WHERE id=?')
+        .run(compensating ? 'failed' : 'applied', new Date().toISOString(), canonical(result),
+          compensating ? canonical({ code: 'CANCELLED', message: 'Interrupted execution was compensated' }) : null, id);
+      store.db.prepare('UPDATE proposals SET status=?,version=version+1 WHERE id=?')
+        .run(undo ? 'undone' : compensating ? 'failed' : 'applied', execution.proposal_id);
+      store.audit('user', recovery ? 'recover_files' : undo ? 'undo_files' : 'execute_files', 'execution', id);
+      if (JSON.parse(execution.changes_json).length) changed(load(execution.semester_id));
+      notify({ type: 'notes.changed', executionId: id, status, paths: changes.map(c => c.path) });
+      return result;
+    });
+  }
+  // The intent and time transaction commit before file IO. A crash leaves a durable recovery barrier.
+  function executeFiles(input) {
+    let id = null;
+    try {
+      const start = store.transaction(() => {
+        object(input, ['id', 'revision', 'contentHash', 'idempotencyKey']);
+        const requestHash = hash({ kind: 'proposal', ...input });
+        text(input.idempotencyKey, 200, 'idempotencyKey');
+        const prior = store.db.prepare('SELECT * FROM executions WHERE idempotency_key=?').get(input.idempotencyKey);
+        if (prior) {
+          check(prior.request_hash === requestHash, 'Idempotency key was already used for different content');
+          const journal = operation(prior.id);
+          if (journal && ['active', 'needs_recovery'].includes(journal.status)) fail('NEEDS_RECOVERY', 'Execution requires recovery', { executionId: prior.id });
+          if (prior.status === 'failed') fail('CONFLICT', 'Execution failed; revise and approve a new proposal');
+          return { receipt: JSON.parse(prior.result_json) };
+        }
+        store.assertWritable();
+        const row = binding(input, ['idempotencyKey']);
+        if (row.status !== 'approved' || row.approved_by !== 'user') fail('PERMISSION_DENIED', 'Current proposal has not been approved');
+        if (!currentBase(row)) return { invalid: invalidate(row) };
+        validateFiles(row);
+        const before = load(row.semester_id);
+        const all = JSON.parse(row.changes_json);
+        const next = actions(before, all.filter(c => c.entityType !== 'file'), true).state;
+        const diffs = all.some(c => c.entityType !== 'file') ? store.persist(before, next) : [];
+        const executionId = randomUUID();
+        const now = new Date().toISOString();
+        store.db.prepare(`INSERT INTO executions
+          (id,proposal_id,semester_id,idempotency_key,request_hash,status,started_at,changes_json)
+          VALUES(?,?,?,?,?,'executing',?,?)`).run(executionId, row.id, row.semester_id, input.idempotencyKey, requestHash, now, canonical(diffs));
+        const items = all.filter(c => c.entityType === 'file');
+        store.db.prepare("INSERT INTO file_operations VALUES(?,'apply','active',?,?,NULL,?)")
+          .run(executionId, canonical(noteService().roots), canonical(items), now);
+        for (const c of items) store.db.prepare('INSERT INTO file_snapshots VALUES(?,?,?,?,?,?)')
+          .run(randomUUID(), executionId, c.path, c.baseHash, c.beforeBlob, now);
+        store.db.prepare("UPDATE proposals SET status='executing',execution_id=?,version=version+1 WHERE id=?").run(executionId, row.id);
+        store.audit('user-approved-agent', 'file_intent', 'execution', executionId);
+        return { executionId };
+      });
+      if (start.invalid) throw start.invalid;
+      if (start.receipt) return { ok: true, data: start.receipt };
+      id = start.executionId;
+      fault('after-intent', id);
+      const data = completeFiles(id, false);
+      flushEvents();
+      return { ok: true, data };
+    } catch (error) {
+      if (!id && !(error instanceof ServiceError) && !/database is locked|database is busy/i.test(error.message)) {
+        try {
+          store.transaction(() => {
+            const row = binding(input, ['idempotencyKey']);
+            if (row.status !== 'approved') return;
+            const failedId = randomUUID();
+            const now = new Date().toISOString();
+            store.db.prepare(`INSERT INTO executions
+              (id,proposal_id,semester_id,idempotency_key,request_hash,status,started_at,finished_at,error_json,changes_json)
+              VALUES(?,?,?,?,?,'failed',?,?,?,'[]')`).run(failedId, row.id, row.semester_id, input.idempotencyKey,
+              hash({ kind: 'proposal', ...input }), now, now, canonical(errorResult(error).error));
+            store.db.prepare("UPDATE proposals SET status='failed',version=version+1 WHERE id=?").run(row.id);
+            store.audit('workbench', 'mixed_execution_failed', 'execution', failedId);
+          });
+        } catch { /* A rolled-back intent must not disguise the original failure. */ }
+      }
+      return interrupted(id, error);
+    }
+  }
+  function flushEvents() {
+    const events = queued;
+    queued = [];
+    for (const event of events) for (const listener of listeners) {
+      try { listener(event); } catch { /* Notification is not a second execution. */ }
+    }
+  }
+  function interrupted(id, error) {
+    queued = [];
+    if (!id) return errorResult(error);
+    try {
+      store.transaction(() => {
+        store.db.prepare("UPDATE file_operations SET status='needs_recovery',error_json=?,updated_at=? WHERE execution_id=? AND status IN ('active','needs_recovery')")
+          .run(canonical(errorResult(error).error), new Date().toISOString(), id);
+        store.audit('workbench', 'files_interrupted', 'execution', id);
+      });
+    } catch { /* The committed active intent remains a recovery barrier. */ }
+    return errorResult(new ServiceError('NEEDS_RECOVERY', 'Operation is incomplete; resolve it before any new write',
+      { executionId: id, cause: errorResult(error).error.code }));
+  }
+  function recoverFiles(input) {
+    let id = null;
+    try {
+      object(input, ['executionId']);
+      id = uuid(input.executionId);
+      const prior = operation(id);
+      if (!prior) fail('NOT_FOUND', 'File operation not found');
+      if (['recovered', 'undone'].includes(prior.status)) {
+        const row = store.db.prepare('SELECT * FROM executions WHERE id=?').get(id);
+        return { ok: true, data: JSON.parse(prior.status === 'undone' ? row.undo_result_json : row.result_json) };
+      }
+      if (!['active', 'needs_recovery'].includes(prior.status)) fail('CONFLICT', 'Applied operations must use undo');
+      const data = completeFiles(id, true);
+      flushEvents();
+      return { ok: true, data };
+    } catch (error) {
+      // A preflight conflict leaves all targets untouched and the durable barrier intact.
+      queued = [];
+      if (id && !(error instanceof ServiceError)) return interrupted(id, error);
+      return errorResult(error);
+    }
+  }
+  function undoFiles(input) {
+    let id = null;
+    try {
+      const start = store.transaction(() => {
+        object(input, ['executionId']);
+        uuid(input.executionId);
+        const execution = store.db.prepare('SELECT * FROM executions WHERE id=?').get(input.executionId);
+        if (!execution) fail('NOT_FOUND', 'Execution not found');
+        if (execution.status === 'undone') return { receipt: JSON.parse(execution.undo_result_json) };
+        store.assertWritable();
+        if (execution.status !== 'applied') fail('CONFLICT', 'Only applied executions can be undone');
+        const journal = operation(execution.id);
+        const changes = JSON.parse(journal.files_json);
+        noteService().preflight(changes, false, true);
+        const inverse = inverseState(execution);
+        if (JSON.parse(execution.changes_json).length) store.persist(inverse.before, inverse.next);
+        store.db.prepare("UPDATE file_operations SET direction='undo',status='active',updated_at=? WHERE execution_id=?")
+          .run(new Date().toISOString(), execution.id);
+        store.audit('user', 'undo_files_intent', 'execution', execution.id);
+        return { executionId: execution.id };
+      });
+      if (start.receipt) return { ok: true, data: start.receipt };
+      id = start.executionId;
+      fault('after-undo-intent', id);
+      const data = completeFiles(id, false);
+      flushEvents();
+      return { ok: true, data };
+    } catch (error) {
+      if (!id && ['CONFLICT', 'EXTERNAL_CHANGE'].includes(error.code)) {
+        try {
+          store.transaction(() => {
+            const row = store.db.prepare('SELECT proposal_id FROM executions WHERE id=?').get(input.executionId);
+            if (row) {
+              store.db.prepare("UPDATE proposals SET status='undo_conflict',version=version+1 WHERE id=?").run(row.proposal_id);
+              store.audit('user', 'undo_files_conflict', 'execution', input.executionId);
+            }
+          });
+        } catch { /* Keep the original conflict when diagnostic persistence fails. */ }
+      }
+      return interrupted(id, error);
+    }
+  }
+  const trusted = {
+    semesters: Object.freeze({
+      list: reading(() => store.semesters().map(s => ({ ...s.semester, revision: s.revision, active: store.active() === s.semester.id }))),
+      create: exposed((input = {}) => {
+        const semester = { ...normalize('semester', input), id: randomUUID(), version: 1 };
+        const next = { semester, revision: 0, courses: [], todos: [], schedules: [] };
+        store.persist(null, next);
+        store.setActive(semester.id);
+        store.audit('user', 'create', 'semester', semester.id, null, semester);
+        changed(next);
+        return { ...semester, revision: next.revision };
+      }),
+      switch: exposed(input => {
+        object(input, ['semesterId']);
+        const state = load(input.semesterId);
+        store.setActive(input.semesterId);
+        store.audit('user', 'switch', 'semester', input.semesterId);
+        notify({ type: 'semester.activeChanged', semesterId: state.semester.id });
+        return { activeSemesterId: input.semesterId };
+      }),
+      settings: reading(input => {
+        object(input, ['semesterId']);
+        const state = load(input.semesterId);
+        return { ...state.semester, revision: state.revision };
+      }),
+      updateSettings: exposed(input => {
+        object(input, ['semesterId', 'expectedVersion', 'patch']);
+        const before = load(input.semesterId);
+        expected(before.semester.version, input.expectedVersion);
+        const next = clone(before);
+        next.semester = normalize('semester', input.patch, next.semester);
+        validateState(next);
+        store.persist(before, next);
+        store.audit('user', 'updateSettings', 'semester', input.semesterId, before.semester, next.semester);
+        changed(next);
+        return { ...next.semester, revision: next.revision };
+      }),
+      delete: exposed(input => {
+        object(input, ['semesterId', 'expectedVersion']);
+        const before = load(input.semesterId);
+        expected(before.semester.version, input.expectedVersion);
+        check(store.semesters().length > 1, 'At least one semester must remain');
+        store.persist(before, null);
+        if (store.active() === input.semesterId) store.setActive(store.semesters()[0].semester.id);
+        store.audit('user', 'delete', 'semester', input.semesterId, before, null);
+        notify({ type: 'time.changed', semesterId: input.semesterId, deleted: true });
+        return { id: input.semesterId, activeSemesterId: store.active() };
+      }),
+    }),
+    read: reading(input => {
+      object(input, ['semesterId']);
+      return load(input.semesterId);
+    }),
+    mutate: exposed(manual),
+    reorderTodos: exposed(input => {
+      object(input, ['semesterId', 'todoType', 'orderedIds', 'expectedRevision', 'idempotencyKey']);
+      check(input.todoType === 'routine', 'Only routine todos have manual ordering');
+      check(Array.isArray(input.orderedIds) && input.orderedIds.length > 0, 'orderedIds must not be empty');
+      check(new Set(input.orderedIds).size === input.orderedIds.length, 'Duplicate ordered IDs');
+      const requestHash = hash({ kind: 'reorder', ...input });
+      const receipt = existingExecution(input.idempotencyKey, requestHash);
+      if (receipt) return receipt;
+      const state = load(input.semesterId);
+      expected(state.revision, input.expectedRevision);
+      const items = state.todos.filter(t => t.todoType === 'routine').sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, 'zh-CN'));
+      for (const id of input.orderedIds) check(items.some(t => t.id === uuid(id)), 'Ordered ID must refer to a routine todo in this semester');
+      const ids = [...input.orderedIds, ...items.filter(t => !input.orderedIds.includes(t.id)).map(t => t.id)];
+      const changes = ids.map((id, order) => ({ entityType: 'todo', entityId: id, op: 'update',
+        baseVersion: items.find(t => t.id === id).version, after: { order } }));
+      const next = actions(state, changes).state;
+      return commitBatch({ before: state, next, key: input.idempotencyKey, requestHash, actor: 'user' });
+    }),
+    updateSchedulesByTodo: exposed(input => {
+      object(input, ['semesterId', 'todoId', 'patch', 'expectedRevision', 'idempotencyKey']);
+      object(input.patch, ['done', 'failed', 'important'], 'batch status patch');
+      check(Object.keys(input.patch).length > 0, 'Status patch cannot be empty');
+      const requestHash = hash({ kind: 'schedule-status', ...input });
+      const receipt = existingExecution(input.idempotencyKey, requestHash);
+      if (receipt) return receipt;
+      const state = load(input.semesterId);
+      expected(state.revision, input.expectedRevision);
+      uuid(input.todoId);
+      if (!state.todos.some(t => t.id === input.todoId)) fail('NOT_FOUND', 'Todo not found in target semester');
+      const changes = state.schedules.filter(s => s.todoId === input.todoId).map(s => ({
+        entityType: 'schedule', entityId: s.id, op: 'update', baseVersion: s.version, after: input.patch,
+      }));
+      check(changes.length > 0, 'Todo has no schedules');
+      const next = actions(state, changes).state;
+      return commitBatch({ before: state, next, key: input.idempotencyKey, requestHash, actor: 'user' });
+    }),
+    markCourseDone: exposed(input => {
+      object(input, ['semesterId', 'courseId', 'date', 'done', 'expectedVersion', 'expectedRevision', 'idempotencyKey']);
+      const requestHash = hash({ kind: 'course-completion', ...input });
+      const receipt = existingExecution(input.idempotencyKey, requestHash);
+      if (receipt) return receipt;
+      const state = load(input.semesterId);
+      expected(state.revision, input.expectedRevision);
+      uuid(input.courseId);
+      const c = state.courses.find(c => c.id === input.courseId);
+      if (!c) fail('NOT_FOUND', 'Course not found in target semester');
+      expected(c.version, input.expectedVersion);
+      date(input.date);
+      check(typeof input.done === 'boolean', 'Invalid done');
+      const doneDates = input.done ? [...new Set([...c.doneDates, input.date])].sort() : c.doneDates.filter(d => d !== input.date);
+      const next = actions(state, [{ entityType: 'course', entityId: c.id, op: 'update', baseVersion: c.version, after: { doneDates } }]).state;
+      return commitBatch({ before: state, next, key: input.idempotencyKey, requestHash, actor: 'user' });
+    }),
+    conflicts: reading(input => {
+      object(input, ['semesterId', 'candidate']);
+      const state = load(input.semesterId);
+      actions(state, [input.candidate]);
+      return { semesterId: input.semesterId, revision: state.revision, conflict: false };
+    }),
+    freeSlots: reading(input => {
+      object(input, ['semesterId', 'from', 'to', 'granularityMinutes', 'extraOccupied']);
+      const state = load(input.semesterId);
+      return { semesterId: input.semesterId, revision: state.revision,
+        slots: freeSlots(state, pick(input, ['from', 'to', 'granularityMinutes', 'extraOccupied'])) };
+    }),
+    approve: exposed(input => {
+      const row = binding(input);
+      if (!['pending', 'approved'].includes(row.status)) fail('CONFLICT', 'Proposal is not awaiting approval');
+      if (!currentBase(row)) return invalidate(row);
+      if (fileChanges(row).length) validateFiles(row);
+      if (row.status !== 'approved') {
+        store.db.prepare("UPDATE proposals SET status='approved',approved_at=?,approved_by='user',version=version+1 WHERE id=?")
+          .run(new Date().toISOString(), row.id);
+        store.audit('user', 'approve', 'proposal', row.id);
+        notify({ type: 'proposal.approved', proposalId: row.id, revision: row.revision });
+      }
+      return proposalView(rowFor(row.id));
+    }),
+    reject: exposed(input => {
+      const row = binding(input);
+      if (!['pending', 'approved'].includes(row.status)) fail('CONFLICT', 'Proposal cannot be rejected in this state');
+      store.db.prepare("UPDATE proposals SET status='rejected',approved_at=NULL,approved_by=NULL,version=version+1 WHERE id=?").run(row.id);
+      store.audit('user', 'reject', 'proposal', row.id);
+      return proposalView(rowFor(row.id));
+    }),
+    execute: exposed(input => {
+      object(input, ['id', 'revision', 'contentHash', 'idempotencyKey']);
+      const requestHash = hash({ kind: 'proposal', ...input });
+      const receipt = existingExecution(input.idempotencyKey, requestHash);
+      if (receipt) return receipt;
+      const row = binding(input, ['idempotencyKey']);
+      if (row.status !== 'approved' || row.approved_by !== 'user') fail('PERMISSION_DENIED', 'Current proposal has not been approved');
+      if (!currentBase(row)) return invalidate(row);
+      const before = load(row.semester_id);
+      const next = actions(before, JSON.parse(row.changes_json)).state;
+      const result = commitBatch({ before, next, key: input.idempotencyKey, requestHash, proposalId: row.id, actor: 'user-approved-agent' });
+      store.db.prepare("UPDATE proposals SET status='applied',execution_id=?,version=version+1 WHERE id=?").run(result.executionId, row.id);
+      notify({ type: 'proposal.executed', proposalId: row.id, executionId: result.executionId });
+      return result;
+    }, (error, input) => {
+      if (error instanceof ServiceError || /database is locked|database is busy/i.test(error.message)) return;
+      const row = binding(input, ['idempotencyKey']);
+      if (row.status !== 'approved') return;
+      const requestHash = hash({ kind: 'proposal', ...input });
+      text(input.idempotencyKey, 200, 'idempotencyKey');
+      const now = new Date().toISOString();
+      const id = randomUUID();
+      store.db.prepare(`INSERT INTO executions
+        (id,proposal_id,semester_id,idempotency_key,request_hash,status,started_at,finished_at,error_json,changes_json)
+        VALUES(?,?,?,?,?,'failed',?,?,?,'[]')`).run(id, row.id, row.semester_id, input.idempotencyKey, requestHash,
+        now, now, canonical(errorResult(error).error));
+      store.db.prepare("UPDATE proposals SET status='failed',version=version+1 WHERE id=?").run(row.id);
+      store.audit('workbench', 'execution_failed', 'execution', id);
+    }),
+    undo: exposed(input => {
+      object(input, ['executionId']);
+      uuid(input.executionId);
+      const execution = store.db.prepare('SELECT * FROM executions WHERE id=?').get(input.executionId);
+      if (!execution) fail('NOT_FOUND', 'Execution not found');
+      if (execution.status === 'undone') return JSON.parse(execution.undo_result_json);
+      if (execution.status !== 'applied') fail('CONFLICT', 'Only applied executions can be undone');
+      const diffs = JSON.parse(execution.changes_json);
+      function conflict(message) {
+        if (execution.proposal_id) store.db.prepare("UPDATE proposals SET status='undo_conflict',version=version+1 WHERE id=?").run(execution.proposal_id);
+        store.audit('user', 'undo_conflict', 'execution', execution.id);
+        return new ServiceError('CONFLICT', message);
+      }
+      if (!store.db.prepare('SELECT id FROM semesters WHERE id=?').get(execution.semester_id)) {
+        return conflict('Target semester was deleted after execution');
+      }
+      const before = load(execution.semester_id);
+      const next = clone(before);
+      for (const diff of diffs) {
+        const current = entityList(before, diff.type).find(e => e.id === diff.id) ?? null;
+        if (canonical(current) !== canonical(diff.after) || store.clock(diff.id)?.version !== diff.afterClock) {
+          return conflict('Changed entities cannot be overwritten by undo');
+        }
+        const list = entityList(next, diff.type);
+        const index = list.findIndex(e => e.id === diff.id);
+        if (index >= 0) list.splice(index, 1);
+        if (diff.before) list.push(clone(diff.before));
+      }
+      try {
+        validateState(next);
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error;
+        return conflict('Undo conflicts with newer business data');
+      }
+      const inverse = store.persist(before, next);
+      const result = { executionId: execution.id, status: 'undone', revision: next.revision,
+        changes: inverse.map(c => ({ entityType: c.type, entityId: c.id, version: c.after?.version ?? null })) };
+      store.db.prepare("UPDATE executions SET status='undone',undo_result_json=? WHERE id=?").run(canonical(result), execution.id);
+      if (execution.proposal_id) store.db.prepare("UPDATE proposals SET status='undone',version=version+1 WHERE id=?").run(execution.proposal_id);
+      store.audit('user', 'undo', 'execution', execution.id, before, next);
+      changed(next, inverse);
+      notify({ type: 'proposal.undone', proposalId: execution.proposal_id, executionId: execution.id });
+      return result;
+    }),
+    execution: reading(input => {
+      object(input, ['executionId']);
+      uuid(input.executionId);
+      const row = store.db.prepare('SELECT * FROM executions WHERE id=?').get(input.executionId);
+      if (!row) fail('NOT_FOUND', 'Execution not found');
+      const journal = operation(row.id);
+      return { id: row.id, status: journal && ['active', 'needs_recovery'].includes(journal.status) ? 'needs_recovery' : row.status,
+        recoveryStatus: journal?.status ?? null, result: JSON.parse(row.result_json), undoResult: JSON.parse(row.undo_result_json),
+        error: JSON.parse(journal?.error_json ?? row.error_json) };
+    }),
+    getProposal: reading(input => {
+      object(input, ['id']);
+      return proposalView(rowFor(input.id));
+    }),
+  };
+  const executeTime = trusted.execute;
+  trusted.execute = input => {
+    try {
+      if (fileChanges(rowFor(input?.id)).length) return executeFiles(input);
+      return executeTime(input);
+    } catch (error) { return errorResult(error); }
+  };
+  const undoTime = trusted.undo;
+  trusted.undo = input => {
+    try { return operation(input?.executionId) ? undoFiles(input) : undoTime(input); }
+    catch (error) { return errorResult(error); }
+  };
+  trusted.notes = Object.freeze({
+    read: reading(input => { object(input, ['path']); return noteService().read(input.path); }),
+    list: reading(input => { object(input, ['path']); return noteService().list(input.path); }),
+  });
+  trusted.recover = recoverFiles;
+  trusted.recovery = reading(() => store.db.prepare("SELECT * FROM file_operations WHERE status IN ('active','needs_recovery')").all().map(row => ({
+    executionId: row.execution_id, direction: row.direction, status: row.status, updatedAt: row.updated_at,
+    files: notes ? notes.inspect(JSON.parse(row.files_json)) : [],
+    authorizationRequired: !notes,
+  })));
+  const migration = createMigration({ store, notify, fault });
+  trusted.migration = Object.freeze(Object.fromEntries(Object.entries(migration)
+    .map(([name, fn]) => [name, ['get', 'list', 'export'].includes(name) ? reading(fn) : exposed(fn)])));
+
+  function createAgent({ sessionId, semesterIds, notePaths = [] }) {
+    text(sessionId, 200, 'sessionId');
+    check(Array.isArray(semesterIds) && semesterIds.length > 0, 'Explicit semester grants are required');
+    const grants = new Set(semesterIds.map(uuid));
+    check(Array.isArray(notePaths), 'Explicit note grants are required');
+    const noteGrants = notePaths.map(value => relative(value, true));
+    function fileScope(changes) {
+      if (Array.isArray(changes)) for (const c of changes) {
+        if (c?.entityType === 'file') noteService().scope(c.path, noteGrants);
+      }
+    }
+    function scope(semesterId) {
+      uuid(semesterId);
+      if (!grants.has(semesterId)) fail('PERMISSION_DENIED', 'Semester is outside the granted scope');
+    }
+    function owned(id) {
+      const row = rowFor(id);
+      if (row.session_id !== sessionId) fail('PERMISSION_DENIED', 'Proposal belongs to another Session');
+      scope(row.semester_id);
+      fileScope(JSON.parse(row.changes_json));
+      return row;
+    }
+    return Object.freeze({
+      read: reading(input => {
+        object(input, ['semesterId']);
+        scope(input.semesterId);
+        return load(input.semesterId);
+      }),
+      freeSlots: reading(input => {
+        object(input, ['semesterId', 'from', 'to', 'granularityMinutes', 'extraOccupied']);
+        scope(input.semesterId);
+        const state = load(input.semesterId);
+        return { semesterId: input.semesterId, revision: state.revision,
+          slots: freeSlots(state, pick(input, ['from', 'to', 'granularityMinutes', 'extraOccupied'])) };
+      }),
+      propose: exposed(input => {
+        object(input, ['semesterId', 'changes']);
+        scope(input.semesterId);
+        fileScope(input.changes);
+        const payload = makePayload(sessionId, input.semesterId, input.changes);
+        const id = randomUUID();
+        const revision = 1;
+        const contentHash = hash({ id, revision, ...payload });
+        store.db.prepare(`INSERT INTO proposals
+          (id,session_id,semester_id,revision,content_hash,status,base_revision,base_versions_json,changes_json,preview_json,created_at,version)
+          VALUES(?,?,?,?,?,'pending',?,?,?,?,?,1)`).run(id, sessionId, input.semesterId, revision, contentHash,
+          payload.baseRevision, canonical(payload.baseVersions), canonical(payload.changes), canonical(payload.preview), new Date().toISOString());
+        saveRevision(id, revision, payload);
+        store.audit(sessionId, 'propose', 'proposal', id);
+        notify({ type: 'proposal.created', proposalId: id, revision });
+        return proposalView(rowFor(id));
+      }),
+      revise: exposed(input => {
+        object(input, ['id', 'expectedRevision', 'changes']);
+        const row = owned(input.id);
+        fileScope(input.changes);
+        expected(row.revision, input.expectedRevision);
+        if (!['pending', 'approved', 'rejected', 'invalidated', 'failed'].includes(row.status)) fail('CONFLICT', 'Executed proposals cannot be revised');
+        const payload = makePayload(sessionId, row.semester_id, input.changes);
+        const revision = row.revision + 1;
+        const contentHash = saveRevision(row.id, revision, payload);
+        store.db.prepare(`UPDATE proposals SET revision=?,content_hash=?,status='pending',base_revision=?,
+          base_versions_json=?,changes_json=?,preview_json=?,approved_at=NULL,approved_by=NULL,version=version+1 WHERE id=?`)
+          .run(revision, contentHash, payload.baseRevision, canonical(payload.baseVersions), canonical(payload.changes), canonical(payload.preview), row.id);
+        store.audit(sessionId, 'revise', 'proposal', row.id);
+        notify({ type: 'proposal.created', proposalId: row.id, revision });
+        return proposalView(rowFor(row.id));
+      }),
+      getProposal: reading(input => {
+        object(input, ['id']);
+        return proposalView(owned(input.id));
+      }),
+      notes: Object.freeze({
+        read: reading(input => {
+          object(input, ['path']);
+          noteService().scope(input.path, noteGrants);
+          return noteService().read(input.path);
+        }),
+        list: reading(input => {
+          object(input, ['path']);
+          return noteService().list(input.path, noteGrants);
+        }),
+      }),
+    });
+  }
+  return Object.freeze({
+    trusted: Object.freeze(trusted),
+    createAgent,
+    subscribe(listener) {
+      check(typeof listener === 'function', 'Listener must be a function');
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    async backupTo(filename) {
+      try { return { ok: true, data: { pages: await store.backupTo(filename) } }; }
+      catch (error) { return errorResult(error); }
+    },
+    close: () => store.close(),
+  });
+}
+
+function sortedTodos(state, today, sortBy = 'priority', todoType = 'normal') {
+  date(today);
+  check(['priority', 'urgency', 'importance'].includes(sortBy), 'Invalid sorting mode');
+  check(['normal', 'routine', 'undated'].includes(todoType), 'Invalid todoType');
+  const result = state.todos.filter(t => t.todoType === todoType).map(t => {
+    const schedules = state.schedules.filter(s => s.todoId === t.id);
+    return { ...t, scores: score(t, today),
+      effectiveDone: schedules.length > 0 ? schedules.every(s => s.done) : t.done,
+      completedSchedules: schedules.filter(s => s.done).length, failedSchedules: schedules.filter(s => s.failed).length,
+      totalSchedules: schedules.length };
+  });
+  return result.sort((a, b) => Number(b.pinned) - Number(a.pinned)
+    || (todoType === 'routine' ? a.order - b.order : Number(a.effectiveDone) - Number(b.effectiveDone)
+      || b.scores[sortBy] - a.scores[sortBy]
+      || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'))
+    || a.title.localeCompare(b.title, 'zh-CN'));
+}
+
+module.exports = { createTimeWorkbench, sortedTodos };

@@ -7,7 +7,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const rendererDir = path.join(root, 'src', 'renderer');
 const dist = path.join(root, 'dist');
 
-fs.rmSync(dist, { recursive: true, force: true });
+if (fs.existsSync(dist)) {
+  const backup = path.join(root, '_work', 'backup', `dist-${Date.now()}`);
+  fs.mkdirSync(path.dirname(backup), { recursive: true });
+  fs.renameSync(dist, backup);
+}
 fs.mkdirSync(dist, { recursive: true });
 
 const result = await build({

@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
+const { testDirectory } = require('./test-directory.cjs');
 
 test('node:sqlite creates a file, inserts and reads back', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'p2-sqlite-'));
+  const dir = testDirectory('p2-sqlite-');
   const file = path.join(dir, 'test.sqlite');
   const db = new DatabaseSync(file);
   try {
@@ -22,7 +22,7 @@ test('node:sqlite creates a file, inserts and reads back', () => {
 });
 
 test('node:sqlite enforces a NOT NULL constraint', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'p2-sqlite-'));
+  const dir = testDirectory('p2-sqlite-');
   const db = new DatabaseSync(path.join(dir, 'test.sqlite'));
   try {
     db.exec('CREATE TABLE item (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
