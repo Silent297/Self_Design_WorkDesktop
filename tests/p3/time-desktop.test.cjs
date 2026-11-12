@@ -63,3 +63,12 @@ test('desktop time: routine reorder is versioned, isolated and persistent',t=>{
  assert.equal(svc.call('reorderTodos',{...input,idempotencyKey:randomUUID()}).error.code,'STALE_VERSION');
  assert.equal(svc.call('reorderTodos',{...input,orderedIds:[ids[2]],expectedRevision:read(svc).state.revision,idempotencyKey:randomUUID()}).ok,false);
 });
+test('desktop time: selected-week badges and uncapped scores are derived, not persisted',t=>{
+ const svc=setup(t);seed(svc);const id=randomUUID();
+ good(mutate(svc,[{entityType:'todo',entityId:id,op:'create',after:{title:'旧截止',dueDate:'2026-01-01',importance:5}}]));
+ good(mutate(svc,[{entityType:'schedule',op:'create',after:{todoId:id,date:'2026-11-10',startPeriod:1,endPeriod:1}}]));
+ const a=read(svc),before=a.state.revision;
+ assert.equal(a.todos.normal[0].scores.priority,115);assert.equal(a.todos.normal[0].scores.urgency,130);assert.equal(a.todos.normal[0].scheduledInWeek,true);
+ const b=good(svc.call('snapshot',{semesterId:a.state.semester.id,today:'2026-11-12',sortBy:'priority',week:2}));
+ assert.equal(b.todos.normal[0].scheduledInWeek,false);assert.equal(b.state.revision,before);assert.equal(Object.hasOwn(b.state.todos[0],'scheduledInWeek'),false);
+});

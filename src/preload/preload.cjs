@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('workbench', {
   startupError: message => ipcRenderer.invoke('app:startup-error', message),
   loadLayout: () => ipcRenderer.invoke('layout:read'),
   saveLayout: state => ipcRenderer.invoke('layout:write', state),
+  loadTimeView: () => ipcRenderer.invoke('time-view:read'),
+  saveTimeView: state => ipcRenderer.invoke('time-view:write', state),
   time: (method, input) => ipcRenderer.invoke('time:call', method, input),
   onTimeChanged: listener => {
     const handler = (_event, payload) => listener(payload);

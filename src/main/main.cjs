@@ -4,7 +4,7 @@ const path = require('node:path');
 const { runSqliteSmoke } = require('./sqlite-smoke.cjs');
 const { createPreferences } = require('./layout-preferences.cjs');
 const { pathToFileURL } = require('node:url');
-const { createStartupStatus } = require('./startup-status.cjs');
+const { createStartupStatus, createWindowReadiness } = require('./startup-status.cjs');
 
 const smokeOut = process.env.P2_SMOKE_OUT || '';
 const isSmoke = Boolean(smokeOut);
@@ -62,17 +62,20 @@ function createWindow() {
   const page = path.join(app.getAppPath(), 'dist', 'index.html');
   const trustedURL = pathToFileURL(page).href;
   const preferences = createPreferences(path.join(app.getPath('userData'), 'workbench-layout'));
+  const timeView = require('./time-view-preferences.cjs').createTimeViewPreferences(path.join(app.getPath('userData'), 'workbench-layout'));
   const allowed = event => event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
     && event.senderFrame.url === trustedURL;
   // A Windows hidden parent can suppress the initial show flag. Show explicitly
   // after rendering instead of relying on BrowserWindow's constructor default.
-  win.once('ready-to-show', () => { if (!isSmoke || process.env.P2_SHOW === '1') win.show(); });
   const startupTimer = isSmoke ? null : setTimeout(() => startupFailed('renderer-timeout', '界面未能在 20 秒内就绪'), 20000);
+  const readiness = createWindowReadiness({ startup, show:()=>win.show(), isVisible:()=>win.isVisible(), onReady:()=>clearTimeout(startupTimer) });
+  win.once('ready-to-show', () => {
+    if (!isSmoke) readiness.windowReady();
+    else if (process.env.P2_SHOW === '1') win.show();
+  });
   ipcMain.handle('app:ready', event => {
     if (!allowed(event) || isSmoke) return { ok: false };
-    win.show();
-    startup.ready(win.isVisible());
-    clearTimeout(startupTimer);
+    readiness.rendererReady();
     return { ok: true };
   });
   ipcMain.handle('app:startup-error', (event, message) => {
@@ -103,6 +106,13 @@ function createWindow() {
       if (!allowed(event)) return { ok: false, error: 'PERMISSION_DENIED' };
       try { return { ok: true, data: fn(input) }; }
       catch { return { ok: false, error: 'LAYOUT_ERROR' }; }
+    });
+  }
+  for (const [channel, fn] of [['time-view:read', () => timeView.read()], ['time-view:write', input => timeView.write(input)]]) {
+    ipcMain.handle(channel, (event, input) => {
+      if (!allowed(event)) return { ok:false,error:'PERMISSION_DENIED' };
+      try { return { ok:true,data:fn(input) }; }
+      catch { return { ok:false,error:'TIME_VIEW_ERROR' }; }
     });
   }
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

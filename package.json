@@ -14,6 +14,7 @@
     "verify:layout": "node scripts/p3/verify-layout.cjs",
     "verify:time": "node scripts/p3/verify-time-ui.cjs",
     "verify:time-operations": "node scripts/p3/verify-time-operations.cjs",
+    "verify:time-productivity": "node scripts/p3/verify-time-productivity.cjs",
     "verify:launch": "node scripts/p3/verify-launch.cjs",
     "verify:foundation": "node scripts/p2/verify-foundation.mjs",
     "package:dir": "npm run build:renderer && electron-builder --dir",

@@ -29,7 +29,9 @@ function createDesktopTime(filename) {
       const occurrences = dates.flatMap(day => state.courses.filter(c => courseOccurs(c,day,state.semester)).map(c=>({
         ...c, date:day, range:timeRange(c), effectiveDone:c.doneDates.includes(day), entityType:'course',
       })));
-      const todos = Object.fromEntries(['normal','routine','undated'].map(type=>[type,sortedTodos(state,input.today,input.sortBy,type)]));
+      const scheduledIds = new Set(state.schedules.filter(s=>dates.includes(s.date)).map(s=>s.todoId));
+      const todos = Object.fromEntries(['normal','routine','undated'].map(type=>[type,sortedTodos(state,input.today,input.sortBy,type)
+        .map(todo=>({...todo,scheduledInWeek:scheduledIds.has(todo.id)}))]));
       return { ok:true, data:{ semesters:semesters.data, state, week, dates, todos, periods:PERIODS,
         blocks:[...occurrences,...state.schedules.filter(s=>dates.includes(s.date)).map(s=>({...s,range:timeRange(s),entityType:'schedule'}))] } };
     },

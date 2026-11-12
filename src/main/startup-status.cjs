@@ -15,4 +15,11 @@ function createStartupStatus(output) {
     get settled() { return status !== 'starting'; },
   };
 }
-module.exports = { createStartupStatus };
+// Renderer readiness can arrive before Windows honors the first ShowWindow.
+// Either event may finish the receipt, but only after both conditions hold.
+function createWindowReadiness({startup,show,isVisible,onReady}) {
+  let rendererReady=false;
+  const display=()=>{show();if(rendererReady&&startup.ready(isVisible()))onReady();};
+  return {rendererReady(){rendererReady=true;display();},windowReady:display};
+}
+module.exports = { createStartupStatus, createWindowReadiness };
