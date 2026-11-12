@@ -7,7 +7,12 @@ function createDesktopTime(filename) {
     'semesters.create': input => trusted.semesters.create(input),
     'semesters.switch': input => trusted.semesters.switch(input),
     'semesters.updateSettings': input => trusted.semesters.updateSettings(input),
+    'semesters.delete': input => {
+      check(Number.isSafeInteger(input?.expectedRevision), 'Deletion requires the reviewed business revision');
+      return trusted.semesters.delete(input);
+    },
     mutate: input => trusted.mutate(input),
+    reorderTodos: input => trusted.reorderTodos(input),
     updateSchedulesByTodo: input => trusted.updateSchedulesByTodo(input),
     markCourseDone: input => trusted.markCourseDone(input),
     snapshot(input) {

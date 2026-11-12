@@ -43,3 +43,23 @@ test('desktop time: state is preserved after reopen',t=>{
  const filename=path.join(testDirectory('desktop-reopen-'),'time.sqlite');let svc=createDesktopTime(filename);seed(svc);svc.close();
  svc=createDesktopTime(filename);t.after(()=>svc.close());assert.equal(read(svc).semesters[0].name,'合成学期');
 });
+test('desktop time: reviewed semester deletion rejects newly added records',t=>{
+ const svc=setup(t),first=seed(svc);good(svc.call('semesters.create',{name:'保留学期'}));
+ const state=good(svc.call('snapshot',{semesterId:first.id,today:'2026-11-12',sortBy:'priority'})).state;
+ good(mutate(svc,[{entityType:'todo',op:'create',after:{title:'审核后新增'}}],randomUUID(),state));
+ const input={semesterId:first.id,expectedVersion:state.semester.version,expectedRevision:state.revision};
+ assert.equal(svc.call('semesters.delete',input).error.code,'STALE_VERSION');
+ assert.equal(svc.call('semesters.delete',{semesterId:first.id,expectedVersion:1}).ok,false);
+ const current=good(svc.call('snapshot',{semesterId:first.id,today:'2026-11-12',sortBy:'priority'})).state;
+ good(svc.call('semesters.delete',{...input,expectedRevision:current.revision}));assert.equal(read(svc).semesters.length,1);
+ assert.equal(svc.call('semesters.delete',{semesterId:read(svc).state.semester.id,expectedVersion:1,expectedRevision:read(svc).state.revision}).ok,false);
+});
+test('desktop time: routine reorder is versioned, isolated and persistent',t=>{
+ const svc=setup(t);seed(svc);const ids=[randomUUID(),randomUUID(),randomUUID()];
+ good(mutate(svc,ids.map((id,i)=>({entityType:'todo',entityId:id,op:'create',after:{title:`任务${i}`,todoType:i===2?'normal':'routine'}}))));
+ const state=read(svc).state,input={semesterId:state.semester.id,todoType:'routine',orderedIds:[ids[1],ids[0]],expectedRevision:state.revision,idempotencyKey:randomUUID()};
+ good(svc.call('reorderTodos',input));good(svc.call('reorderTodos',input));
+ assert.deepEqual(read(svc).todos.routine.map(t=>t.id),[ids[1],ids[0]]);assert.equal(read(svc).state.todos.find(t=>t.id===ids[2]).version,1);
+ assert.equal(svc.call('reorderTodos',{...input,idempotencyKey:randomUUID()}).error.code,'STALE_VERSION');
+ assert.equal(svc.call('reorderTodos',{...input,orderedIds:[ids[2]],expectedRevision:read(svc).state.revision,idempotencyKey:randomUUID()}).ok,false);
+});

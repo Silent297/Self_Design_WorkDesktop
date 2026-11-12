@@ -507,9 +507,10 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
         return { ...next.semester, revision: next.revision };
       }),
       delete: exposed(input => {
-        object(input, ['semesterId', 'expectedVersion']);
+        object(input, ['semesterId', 'expectedVersion', 'expectedRevision']);
         const before = load(input.semesterId);
         expected(before.semester.version, input.expectedVersion);
+        if (input.expectedRevision !== undefined) expected(before.revision, input.expectedRevision);
         check(store.semesters().length > 1, 'At least one semester must remain');
         store.persist(before, null);
         if (store.active() === input.semesterId) store.setActive(store.semesters()[0].semester.id);
