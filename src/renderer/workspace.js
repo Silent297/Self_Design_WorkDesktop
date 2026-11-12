@@ -114,5 +114,5 @@ if (window.workbench) {
     if (result.data.recovered) document.getElementById('notice').textContent = '布局设置损坏，已保留原文件并恢复默认布局。';
     render();
   }).catch(() => { document.getElementById('notice').textContent = '无法读取布局设置，已使用默认布局。'; })
-    .finally(() => { root.inert = false; });
+    .finally(() => { root.inert = false; return window.workbench.ready?.(); });
 } else document.getElementById('notice').textContent = '浏览器预览 · 布局不会保存';

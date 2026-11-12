@@ -4,9 +4,17 @@ const path = require('node:path');
 const { runSqliteSmoke } = require('./sqlite-smoke.cjs');
 const { createPreferences } = require('./layout-preferences.cjs');
 const { pathToFileURL } = require('node:url');
+const { createStartupStatus } = require('./startup-status.cjs');
 
 const smokeOut = process.env.P2_SMOKE_OUT || '';
 const isSmoke = Boolean(smokeOut);
+const startup = createStartupStatus(process.env.WORKBENCH_STARTUP_REPORT);
+function startupFailed(stage, error) {
+  if (isSmoke) return writeEvidence({ ...baseEvidence(), pass: false, stage, error: String(error?.stack || error) }, 1);
+  if (startup.settled) return;
+  console.error(`Startup failed (${stage}):`, error);
+  try { startup.fail(stage, error); } finally { app.exit(1); }
+}
 if (process.env.P3_USER_DATA || !isSmoke) app.setPath('userData', process.env.P3_USER_DATA || path.join(app.getPath('appData'), 'SelfDesignWorkDesktopP3'));
 
 function writeEvidence(result, exitCode) {
@@ -42,7 +50,7 @@ function createWindow() {
     height: 800,
     minWidth: 820,
     minHeight: 600,
-    show: !isSmoke || process.env.P2_SHOW === '1',
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'preload.cjs'),
       contextIsolation: true,
@@ -56,6 +64,27 @@ function createWindow() {
   const preferences = createPreferences(path.join(app.getPath('userData'), 'workbench-layout'));
   const allowed = event => event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
     && event.senderFrame.url === trustedURL;
+  // A Windows hidden parent can suppress the initial show flag. Show explicitly
+  // after rendering instead of relying on BrowserWindow's constructor default.
+  win.once('ready-to-show', () => { if (!isSmoke || process.env.P2_SHOW === '1') win.show(); });
+  const startupTimer = isSmoke ? null : setTimeout(() => startupFailed('renderer-timeout', '界面未能在 20 秒内就绪'), 20000);
+  ipcMain.handle('app:ready', event => {
+    if (!allowed(event) || isSmoke) return { ok: false };
+    win.show();
+    startup.ready(win.isVisible());
+    clearTimeout(startupTimer);
+    return { ok: true };
+  });
+  ipcMain.handle('app:startup-error', (event, message) => {
+    if (!allowed(event) || typeof message !== 'string') return { ok: false };
+    startupFailed('renderer', message.slice(0, 2000));
+    return { ok: true };
+  });
+  win.webContents.on('did-fail-load', (_event, code, message, _url, mainFrame) => {
+    if (mainFrame) startupFailed('page-load', `${code}: ${message}`);
+  });
+  win.webContents.on('preload-error', (_event, _file, error) => startupFailed('preload', error));
+  win.webContents.on('render-process-gone', (_event, details) => startupFailed('renderer-process', details.reason));
   let time;
   ipcMain.handle('time:call', (event, method, input) => {
     if (!allowed(event)) return { ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'} };
@@ -68,7 +97,7 @@ function createWindow() {
       return time.call(method,input);
     } catch { return {ok:false,error:{code:'STORAGE_ERROR',message:'时间数据库无法打开，请保留原文件并检查恢复。'}}; }
   });
-  win.on('closed', () => { time?.close(); time = null; });
+  win.on('closed', () => { clearTimeout(startupTimer); time?.close(); time = null; });
   for (const [channel, fn] of [['layout:read', () => preferences.read()], ['layout:write', input => preferences.write(input)]]) {
     ipcMain.handle(channel, (event, input) => {
       if (!allowed(event)) return { ok: false, error: 'PERMISSION_DENIED' };
@@ -127,9 +156,9 @@ app.whenReady().then(() => {
   try {
     createWindow();
   } catch (error) {
-    writeEvidence({ ...baseEvidence(), pass: false, stage: 'create-window', error: String(error?.stack || error) }, 1);
+    startupFailed('create-window', error);
   }
-});
+}).catch(error => startupFailed('app-ready', error));
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

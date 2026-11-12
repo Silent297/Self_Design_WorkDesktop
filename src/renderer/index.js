@@ -3,7 +3,10 @@ import { markdown } from '@codemirror/lang-markdown';
 import MarkdownIt from 'markdown-it';
 
 if (!new URLSearchParams(location.search).has('smoke')) {
-  import('./workspace.js');
+  import('./workspace.js').catch(error => {
+    document.getElementById('app').textContent = '工作台界面加载失败，请查看启动日志。';
+    window.workbench?.startupError(String(error?.stack || error));
+  });
 } else {
 document.getElementById('app').innerHTML = '<main class="smoke-layout"><section><div id="editor"></div></section><section id="preview"></section></main>';
 
