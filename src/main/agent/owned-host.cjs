@@ -1,0 +1,76 @@
+const fs = process.versions.electron ? require('original-fs') : require('node:fs');
+const path = require('node:path'), { fork } = require('node:child_process'), { randomUUID } = require('node:crypto');
+const { owner, directory, hash, fail } = require('./host-storage.cjs');
+const EXE = 'D:\\DSHDesktop\\Official\\DeepSeek Harness.exe';
+const ARCHIVE_SHA256 = 'e1b6f25fa937da98086c3e77af77aa14791105963c4d337a1c42179d232c6915';
+function environment(root) {
+  const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+  return { SystemRoot: systemRoot, WINDIR: systemRoot, ComSpec: path.join(systemRoot, 'System32/cmd.exe'),
+    PATH: path.join(systemRoot, 'System32'), TEMP: path.join(root, 'tmp'), TMP: path.join(root, 'tmp'),
+    USERPROFILE: path.join(root, 'user'), HOME: path.join(root, 'user'), APPDATA: path.join(root, 'appdata'), LOCALAPPDATA: path.join(root, 'local'),
+    ELECTRON_RUN_AS_NODE: '1', DSH_HOME: path.join(root, 'home'), DSH_TELEMETRY_DISABLED: '1' };
+}
+async function startOwnedHost({ root, mode, timeoutMs = 30000 }) {
+  if (process.platform !== 'win32' || mode !== 'synthetic-validation' || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) fail('INVALID_HOST');
+  root = path.resolve(root); const own = owner(root, true), rootId = directory(root);
+  if (hash(fs.readFileSync(path.join(path.dirname(EXE), 'resources/app.asar'))) !== ARCHIVE_SHA256) fail('INSTALL_UNSUPPORTED');
+  const nonce = randomUUID(), pending = new Map(), subscriptions = new Map(); let ready = false, closed = false, stopping = false;
+  const child = fork(path.join(__dirname, 'host-worker.cjs'), [root, nonce], { execPath: EXE, execArgv: [], cwd: root, env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  let exited; const exit = new Promise(resolve => { exited = resolve; });
+  function rejectAll() {
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' })); } pending.clear();
+    for (const sub of subscriptions.values()) sub.onClose(); subscriptions.clear();
+  }
+  child.once('close', () => { closed = true; ready = false; rejectAll(); exited(); });
+  child.on('error', () => { rejectAll(); failed?.(Object.assign(new Error('HOST_ERROR'), { code: 'HOST_ERROR' })); child.kill(); });
+  function send(message) { if (!child.connected || closed) fail('DISCONNECTED'); child.send({ ...message, nonce }, error => { if (error) child.kill(); }); }
+  function call(method, input = {}) {
+    if (!ready || stopping || closed || directory(root) !== rootId || owner(root).hostId !== own.hostId) return Promise.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' }));
+    if (pending.size >= 16) return Promise.reject(Object.assign(new Error('HOST_BUSY'), { code: 'HOST_BUSY' }));
+    return new Promise((resolve, reject) => {
+      const id = randomUUID(), timer = setTimeout(() => { pending.delete(id); child.kill(); reject(Object.assign(new Error('TIMEOUT'), { code: 'TIMEOUT' })); }, timeoutMs);
+      pending.set(id, { resolve, reject, timer });
+      try { send({ type: 'call', id, method, input }); } catch (e) { clearTimeout(timer); pending.delete(id); reject(e); }
+    });
+  }
+  const allowed = new Set(['HOST_BUSY', 'HOST_LOCKED', 'HOST_RECOVERY_REQUIRED', 'HOST_STORAGE_UNSAFE', 'HOST_STORAGE_CORRUPT', 'HOST_STORAGE_LIMIT',
+    'HOST_SERVICES_MISSING', 'HOST_TOOLS_PRESENT', 'HOST_NETWORK_DENIED', 'HOST_CONFIGURATION_DENIED', 'INVALID_REQUEST', 'INVALID_SESSION', 'HISTORY_LIMIT',
+    'STREAM_PROTOCOL', 'STREAM_GAP', 'STREAM_REQUEST_AMBIGUOUS', 'STREAM_OUTCOME_UNKNOWN', 'PERMISSION_DENIED', 'DISCONNECTED', 'HOST_ERROR']);
+  const safeCode = code => allowed.has(code) ? code : 'HOST_ERROR';
+  let started, failed;
+  const startup = new Promise((resolve, reject) => { started = resolve; failed = reject; });
+  child.on('message', message => {
+    if (message?.nonce !== nonce || JSON.stringify(message).length > 600000) { child.kill(); return; }
+    if (message.type === 'ready') {
+      if (ready || message.hostId !== own.hostId || message.mode !== mode || JSON.stringify(message.sessions) !== JSON.stringify([own.sessionId])) { child.kill(); return; }
+      ready = true; started();
+    } else if (message.type === 'failed') { failed(Object.assign(new Error(safeCode(message.code)), { code: safeCode(message.code) })); child.kill(); }
+    else if (message.type === 'reply') {
+      const p = pending.get(message.id); if (!p) return; clearTimeout(p.timer); pending.delete(message.id);
+      if (message.ok === true) p.resolve(message.value); else p.reject(Object.assign(new Error(safeCode(message.code)), { code: safeCode(message.code) }));
+    } else if (message.type === 'frame') subscriptions.get(message.subscription)?.onFrame(message.frame);
+    else if (message.type === 'stream-closed') { const sub = subscriptions.get(message.subscription); subscriptions.delete(message.subscription); sub?.onClose(); }
+  });
+  child.once('close', () => failed(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' })));
+  let startupTimer;
+  try { await Promise.race([startup, new Promise((_, reject) => { startupTimer = setTimeout(() => { child.kill(); reject(Object.assign(new Error('TIMEOUT'), { code: 'TIMEOUT' })); }, timeoutMs); })]); }
+  catch (e) { child.kill(); await exit; throw e; } finally { clearTimeout(startupTimer); }
+  return Object.freeze({ id: own.hostId, sessions: Object.freeze([own.sessionId]), mode,
+    async follow({ sessionId, onFrame, onClose }) {
+      if (subscriptions.size || sessionId !== own.sessionId) fail('HOST_BUSY');
+      const subscription = randomUUID(); subscriptions.set(subscription, { onFrame, onClose });
+      try { await call('follow', { sessionId, subscription }); }
+      catch (e) { subscriptions.delete(subscription); throw e; }
+      return { close() { if (!subscriptions.delete(subscription)) return; void call('unfollow', { sessionId, subscription }).catch(() => {}); } };
+    },
+    prompt(input) { return call('prompt', input); }, cancel(input) { return call('cancel', input); },
+    inspect(input) { return call('inspect', input); }, diagnostics() { return call('diagnostics'); },
+    async close({ force = false } = {}) {
+      if (closed) return; if (stopping) return exit; stopping = true;
+      if (force) child.kill(); else { try { send({ type: 'stop' }); } catch { child.kill(); } }
+      const timer = setTimeout(() => child.kill(), 5000);
+      try { await exit; } finally { clearTimeout(timer); }
+    },
+  });
+}
+module.exports = { startOwnedHost, environment };

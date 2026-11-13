@@ -19,6 +19,7 @@
     "verify:p4": "node scripts/p4/run-acceptance.cjs",
     "test:agent": "node --test tests/p5/*.test.cjs",
     "verify:agent": "node scripts/p5/verify-agent.cjs",
+    "verify:owned-host": "node scripts/p5/verify-owned-host.cjs",
     "verify:layout": "node scripts/p3/verify-layout.cjs",
     "verify:time": "node scripts/p3/verify-time-ui.cjs",
     "verify:time-operations": "node scripts/p3/verify-time-operations.cjs",
