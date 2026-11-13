@@ -34,7 +34,7 @@ export function mountTime(calendarBody,todoBody) {
   };
   const fail=error=>{ notice.textContent=error.message; };
   const contextMenu=mountContextMenu();
-  const transfers=mountTransfers({dialog,form,isBusy:()=>pending,setBusy:value=>pending=value,refresh:async()=>{semesterId=undefined;week=undefined;await refresh();},notice,currentSemester:()=>semesterId});
+  const transfers=mountTransfers({dialog,form:(title,fields,onSave,extra,submitLabel)=>form(title,fields,onSave,extra,submitLabel,null),isBusy:()=>pending,setBusy:value=>pending=value,refresh:async()=>{semesterId=undefined;week=undefined;await refresh();},notice,currentSemester:()=>semesterId});
   const nowIndicator=mountCalendarClock(calendar,{snapshot:()=>snapshot,onDayChange:()=>refresh()});
   const gestures=mountCalendarGestures(calendar,{
     context:()=>({snapshot,pending,gridMode}),api,commit:async input=>{try{return await write('mutate',input);}catch(error){await refresh();throw error;}},notice:message=>{notice.textContent=message;},
@@ -54,7 +54,11 @@ export function mountTime(calendarBody,todoBody) {
     if(!window.workbench?.time) { calendar.textContent='请在桌面工作台中打开时间模块'; todos.textContent='时间服务未连接'; return; }
     const ticket=++generation;
     try {
-      const value=await api('snapshot',{...(semesterId?{semesterId}:{}),today:today(),sortBy,...(week?{week}:{})});
+      const previousSemester=semesterId,previousWeek=week;
+      let value=await api('snapshot',{today:today(),sortBy,...(previousWeek?{week:previousWeek}:{})});
+      // The shared service owns the active semester, including changes made by another view.
+      if(previousSemester&&value.state?.semester.id!==previousSemester&&previousWeek)
+        value=await api('snapshot',{today:today(),sortBy});
       if(ticket!==generation || disposed)return;
       snapshot=value; semesterId=value.state?.semester.id; week=value.week;
       paint();
@@ -133,7 +137,10 @@ export function mountTime(calendarBody,todoBody) {
     formNode.onsubmit=async event=>{
       event.preventDefault(); if(pending)return;
       const submit=formNode.querySelector('[type="submit"]'); submit.disabled=true;
-      try {await onSave(Object.fromEntries(new FormData(formNode)));dialog.close();}
+      try {
+        if(reviewedState&&reviewedState.semester.id!==semesterId)throw Error('学期已切换，请保留草稿，关闭后重新打开操作。');
+        await onSave(Object.fromEntries(new FormData(formNode)));dialog.close();
+      }
       catch(error){formNode.querySelector('.form-error').textContent=error.message+(error.code==='STALE_VERSION'?'；数据已变化，请保留草稿，取消后重新打开记录。':'');}
       finally{submit.disabled=submit.dataset.blocked==='true';}
     };
@@ -302,6 +309,7 @@ export function mountTime(calendarBody,todoBody) {
     const schedule=state?.schedules.find(s=>s.id===id);
     const course=state?.courses.find(c=>c.id===id);
     try {
+      if(target.closest('dialog')&&state&&state.semester.id!==semesterId)throw Error('学期已切换，请保留草稿，关闭后重新打开操作。');
       if(action==='new-semester')semesterForm(true);
       else if(action==='import')transfers.openImport();
       else if(action==='export')transfers.openExport();

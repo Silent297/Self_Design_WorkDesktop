@@ -4,10 +4,12 @@ const {prepare,root}=require('./runtime.cjs');
 const runDir=path.join(root,'_work/p3',`p3-03b3-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const localDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const now=new Date(),today=localDate(now),start=new Date(now);start.setDate(start.getDate()-(start.getDay()+6)%7);const monday=localDate(start);
-const results=[],errors=[];let app,page;
+const results=[],errors=[];let app,page,currentCheck;
 (async()=>{
  const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
- const launch=async()=>{app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));await page.waitForSelector('.module-entry',{state:'attached'});await page.waitForFunction(()=>!document.querySelector('#app').inert);};
+ const launch=async()=>{app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));await page.waitForSelector('.module-entry',{state:'attached'});await page.waitForFunction(()=>!document.querySelector('#app').inert);
+  await page.evaluate(()=>{window.__gestureTrace=[];for(const type of ['pointerdown','pointerup','pointercancel','lostpointercapture','blur','resize','scroll'])window.addEventListener(type,event=>{window.__gestureTrace.push({type,at:performance.now(),x:event.clientX,y:event.clientY,target:event.target?.className,dialog:document.querySelector('dialog')?.open,focused:document.hasFocus()});if(window.__gestureTrace.length>256)window.__gestureTrace.shift();},true);});
+ };
  const command=action=>page.locator(`[data-time="${action}"]`).first().click();
  const label=name=>page.getByLabel(name,{exact:true});
  const save=()=>page.locator('dialog[open]').getByRole('button',{name:'保存',exact:true}).click();
@@ -15,7 +17,7 @@ const results=[],errors=[];let app,page;
  const closed=()=>page.waitForFunction(()=>!document.querySelector('dialog').open);
  const read=()=>page.evaluate(async today=>(await window.workbench.time('snapshot',{today,sortBy:'priority'})).data,today);
  const row=title=>page.locator('.todo-row').filter({has:page.locator('strong',{hasText:title})});
- const check=async(name,fn)=>{await fn();results.push({name,pass:true});};
+ const check=async(name,fn)=>{currentCheck=name;await fn();results.push({name,pass:true});};
  const waitSchedules=count=>page.waitForFunction(async({today,count})=>(await window.workbench.time('snapshot',{today,sortBy:'priority'})).data.state.schedules.length===count,{today,count});
  async function point(day,minute,scroll=true){
   if(scroll)await page.locator('.calendar-scroll').evaluate((node,minute)=>{
@@ -112,8 +114,12 @@ const results=[],errors=[];let app,page;
    await page.locator('.calendar-scroll').evaluate(node=>{node.scrollLeft=node.scrollWidth;});await select(6,601,629);await page.getByRole('heading',{name:'框选新建待办',exact:true}).waitFor();await page.screenshot({path:path.join(runDir,'selection-820.png')});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await cancel();await closed();
   });
   assert.deepEqual(errors,[]);
- }catch(error){failure=String(error.stack||error);if(page&&!page.isClosed())await page.screenshot({path:path.join(runDir,'failure.png')}).catch(()=>{});}
+ }catch(error){failure=String(error.stack||error);if(page&&!page.isClosed()){
+  const diagnostic=await page.evaluate(()=>({trace:window.__gestureTrace,dialog:document.querySelector('dialog')?.outerHTML,notice:document.querySelector('.time-notice')?.textContent,focused:document.hasFocus()})).catch(e=>({error:String(e)}));
+  fs.writeFileSync(path.join(runDir,'failure-diagnostic.json'),JSON.stringify(diagnostic,null,2),{flag:'wx'});
+  await page.screenshot({path:path.join(runDir,'failure.png')}).catch(e=>fs.writeFileSync(path.join(runDir,'screenshot-error.txt'),String(e),{flag:'wx'}));
+ }}
  finally{if(app)await app.close();}
- const summary={pass:!failure,failure,results,runDir,scope:'P3-03B3 synthetic real pointer selection/move/resize; no private data or DSH'};
+ const summary={pass:!failure,failure,failedCheck:failure?currentCheck:null,results,runDir,scope:'P3-03B3 synthetic real pointer selection/move/resize; no private data or DSH'};
  fs.writeFileSync(path.join(runDir,'summary.json'),JSON.stringify(summary,null,2),{flag:'wx'});console.log(JSON.stringify(summary,null,2));process.exitCode=failure?1:0;
 })();

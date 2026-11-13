@@ -1,0 +1,355 @@
+{
+  "scope": "界面对照A01–A40，非产品验收A01–A20",
+  "cases": [
+    {
+      "id": "A01",
+      "title": "首页、模块和同屏",
+      "checks": [
+        "layout:home:4-modules-and-icons",
+        "layout:open-calendar-and-default-todos",
+        "overall:offline-home-and-empty-service-have-no-fabricated-data"
+      ]
+    },
+    {
+      "id": "A02",
+      "title": "调整、放大、关闭和恢复",
+      "checks": [
+        "layout:divider-pointer-and-keyboard",
+        "layout:maximize-restore-keeps-component",
+        "overall:close-all-home-maximize-and-restore-keep-business-and-component"
+      ]
+    },
+    {
+      "id": "A03",
+      "title": "切换周和缺少首周日期",
+      "checks": [
+        "overall:missing-monday-week-boundaries-and-cancel-do-not-write",
+        "clock:week-boundary-does-not-force-navigation-and-explicit-locate-returns"
+      ]
+    },
+    {
+      "id": "A04",
+      "title": "课表/半小时双视图",
+      "checks": [
+        "time:grid-toggle-does-not-move-blocks",
+        "operations:course-period-form-and-minute-conversion",
+        "productivity:type-sort-grid-persist-without-business-revision-change"
+      ]
+    },
+    {
+      "id": "A05",
+      "title": "今日、现在与节假日",
+      "checks": [
+        "clock:current-line-geometry-first-location-and-grid-toggle",
+        "gestures:holiday-blocks-new-schedule-but-retains-selected-todo",
+        "clock:outside-semester-has-no-line-and-cannot-locate-today"
+      ]
+    },
+    {
+      "id": "A06",
+      "title": "框选课程与吸附",
+      "checks": [
+        "gestures:reverse-course-selection-snaps-full-periods",
+        "gestures:escape-outside-and-cross-day-selection-are-zero-write"
+      ]
+    },
+    {
+      "id": "A07",
+      "title": "新建与编辑课程",
+      "checks": [
+        "time:course-create-update-and-completion",
+        "operations:course-period-form-and-minute-conversion",
+        "menus:course-menu-edit-and-delete-cancel-are-zero-write"
+      ]
+    },
+    {
+      "id": "A08",
+      "title": "课程单次完成/取消",
+      "checks": [
+        "menus:course-menu-dismiss-and-keyboard-completion",
+        "clock:reopen-retains-business-and-has-one-current-time-line"
+      ]
+    },
+    {
+      "id": "A09",
+      "title": "课程编辑/删除和取消",
+      "checks": [
+        "menus:course-menu-edit-and-delete-cancel-are-zero-write",
+        "menus:course-delete-removes-course-only"
+      ]
+    },
+    {
+      "id": "A10",
+      "title": "框选新待办/日程及冲突保留父项",
+      "checks": [
+        "gestures:selected-todo-creates-parent-and-schedule",
+        "gestures:empty-halfhour-selection-opens-review-cancel-is-zero-write",
+        "gestures:collision-creates-only-parent-and-recovery-uses-existing-parent"
+      ]
+    },
+    {
+      "id": "A11",
+      "title": "统一待办表单、预计耗时/可拆分",
+      "checks": [
+        "time:create-todo-with-duration",
+        "productivity:manual-fields-win-and-save-retains-duration",
+        "time:stale-form-retains-draft-and-independent-important"
+      ]
+    },
+    {
+      "id": "A12",
+      "title": "三类待办及截止日约束",
+      "checks": [
+        "time:routine-undated-forms-and-literal-title",
+        "productivity:manual-type-wins-over-inferred-date"
+      ]
+    },
+    {
+      "id": "A13",
+      "title": "本地一句话输入、手改优先和取消",
+      "checks": [
+        "productivity:manual-fields-win-and-save-retains-duration",
+        "productivity:quick-input-is-review-only-and-cancel-is-zero-write",
+        "productivity:invalid-calendar-date-stays-visible-and-does-not-roll-over"
+      ]
+    },
+    {
+      "id": "A14",
+      "title": "类型列表、数量和偏好",
+      "checks": [
+        "overall:all-todo-types-counts-pin-and-sort-match-service-projection",
+        "productivity:type-sort-grid-persist-without-business-revision-change",
+        "productivity:routine-hides-scores-and-reset-restores-only-view"
+      ]
+    },
+    {
+      "id": "A15",
+      "title": "排序/置顶/完成顺序",
+      "checks": [
+        "overall:all-todo-types-counts-pin-and-sort-match-service-projection",
+        "operations:routine-cannot-cross-pinned-group"
+      ]
+    },
+    {
+      "id": "A16",
+      "title": "共享评分及超过100",
+      "checks": [
+        "productivity:scores-over-100-and-selected-week-badge-come-from-service",
+        "clock:midnight-refreshes-highlight-score-and-preserves-draft"
+      ]
+    },
+    {
+      "id": "A17",
+      "title": "父待办/日程批量完成",
+      "checks": [
+        "time:edit-pin-and-mark-todo",
+        "time:schedule-failed-and-bulk-completion",
+        "overall:shared-write-refreshes-calendar-todos-with-scroll-preserved"
+      ]
+    },
+    {
+      "id": "A18",
+      "title": "完成失败汇总及所选周徽标",
+      "checks": [
+        "productivity:scores-over-100-and-selected-week-badge-come-from-service",
+        "productivity:completed-routine-occurrence-does-not-complete-parent",
+        "overall:invalid-batch-is-atomic-and-failed-state-refreshes-both-modules"
+      ]
+    },
+    {
+      "id": "A19",
+      "title": "三类置顶和取消",
+      "checks": [
+        "overall:all-todo-types-counts-pin-and-sort-match-service-projection",
+        "time:edit-pin-and-mark-todo"
+      ]
+    },
+    {
+      "id": "A20",
+      "title": "日常项目拖拽排序与过期拒绝",
+      "checks": [
+        "operations:routine-buttons-and-actual-drag-reorder",
+        "operations:routine-cannot-cross-pinned-group",
+        "operations:stale-drag-rejected-without-changing-order"
+      ]
+    },
+    {
+      "id": "A21",
+      "title": "删除待办级联及过期/取消",
+      "checks": [
+        "time:delete-todo-cascades-and-course-delete",
+        "overall:refresh-preserves-open-draft-and-stale-delete-is-rejected"
+      ]
+    },
+    {
+      "id": "A22",
+      "title": "框选排程模式与退出",
+      "checks": [
+        "gestures:collision-creates-only-parent-and-recovery-uses-existing-parent",
+        "gestures:schedule-mode-conflict-keeps-mode-and-escape-clears",
+        "gestures:switch-week-and-layout-clear-scheduling-mode"
+      ]
+    },
+    {
+      "id": "A23",
+      "title": "拖动与调整日程",
+      "checks": [
+        "gestures:drag-schedule-preserves-duration-parent-and-flags",
+        "gestures:resize-end-and-start-keep-opposite-edge",
+        "gestures:drag-conflict-shows-preview-and-does-not-write"
+      ]
+    },
+    {
+      "id": "A24",
+      "title": "日程完成/失败互斥",
+      "checks": [
+        "menus:schedule-menu-completion-failure-and-importance-stay-exclusive",
+        "overall:invalid-batch-is-atomic-and-failed-state-refreshes-both-modules"
+      ]
+    },
+    {
+      "id": "A25",
+      "title": "日程重要标记与待办重要性分离",
+      "checks": [
+        "menus:schedule-menu-completion-failure-and-importance-stay-exclusive",
+        "operations:schedule-periods-and-independent-important",
+        "operations:schedule-minute-24h-and-failed-style-priority"
+      ]
+    },
+    {
+      "id": "A26",
+      "title": "复制时长/状态与冲突/取消",
+      "checks": [
+        "menus:completed-copy-retains-done-exact-duration-and-midnight-clamp",
+        "menus:copy-conflict-preview-and-failed-source-copy-flags",
+        "menus:copy-escape-outside-and-view-switch-cancel-without-writes"
+      ]
+    },
+    {
+      "id": "A27",
+      "title": "编辑日程时间及错误草稿",
+      "checks": [
+        "menus:menu-time-edit-rejects-conflict-and-preserves-draft",
+        "operations:schedule-minute-24h-and-failed-style-priority"
+      ]
+    },
+    {
+      "id": "A28",
+      "title": "编辑关联待办及链接保留",
+      "checks": [
+        "menus:associated-todo-opens-unified-editor-and-retains-links",
+        "time:stale-form-retains-draft-and-independent-important"
+      ]
+    },
+    {
+      "id": "A29",
+      "title": "取消单条日程、保留父项",
+      "checks": [
+        "menus:stale-delete-confirmation-rejects-and-fresh-delete-retains-parent",
+        "menus:deleting-copy-source-exits-mode-and-keeps-parent"
+      ]
+    },
+    {
+      "id": "A30",
+      "title": "重复计划完整周窗口、只读预检",
+      "checks": [
+        "repeat:daily-four-weeks-is-28-and-parent-is-routine",
+        "repeat:weekly-weekdays-use-complete-window-and-empty-selection-is-invalid",
+        "repeat:no-preview-and-cancel-are-zero-write"
+      ]
+    },
+    {
+      "id": "A31",
+      "title": "重复计划原子提交、全冲突零写入",
+      "checks": [
+        "repeat:holiday-course-and-schedule-conflicts-are-explicit-and-only-available-write",
+        "repeat:all-conflicts-retains-draft-and-adjustment-requires-new-review",
+        "repeat:stale-review-rejects-all-writes-and-repreview-keeps-draft",
+        "repeat:lost-save-receipt-retries-same-intent-without-duplicates"
+      ]
+    },
+    {
+      "id": "A32",
+      "title": "新建/切换及共享当前学期",
+      "checks": [
+        "overall:semester-switch-clears-scheduling-mode-and-keeps-records-separate",
+        "overall:external-active-semester-event-follows-shared-service-and-rejects-old-draft",
+        "menus:semester-switch-clears-copy-without-cross-writing"
+      ]
+    },
+    {
+      "id": "A33",
+      "title": "学期设置、非法日期及假日",
+      "checks": [
+        "time:semester-settings-validation-and-switch",
+        "overall:missing-monday-week-boundaries-and-cancel-do-not-write",
+        "repeat:holiday-course-and-schedule-conflicts-are-explicit-and-only-available-write"
+      ]
+    },
+    {
+      "id": "A34",
+      "title": "删除学期影响范围、保留最后一项",
+      "checks": [
+        "operations:semester-delete-switches-and-preserves-other-records",
+        "operations:last-semester-cannot-be-deleted",
+        "operations:semester-delete-review-cancel-and-stale-rejection"
+      ]
+    },
+    {
+      "id": "A35",
+      "title": "导入预检、原生取消、备份、重试/撤销",
+      "checks": [
+        "transfer:real-native-open-cancel-is-zero-write",
+        "transfer:backup-failure-is-zero-business-write-and-same-preview-retries",
+        "transfer:stale-preview-refuses-import-and-history-can-resume-after-restart",
+        "transfer:undo-refuses-new-edits-without-overwriting"
+      ]
+    },
+    {
+      "id": "A36",
+      "title": "JSON v3 导出、取消、覆盖备份",
+      "checks": [
+        "transfer:v3-export-all-current-and-existing-file-backup-preserve-source",
+        "transfer:real-native-save-cancel-is-zero-write",
+        "transfer:untrusted-frame-and-arbitrary-paths-are-rejected"
+      ]
+    },
+    {
+      "id": "A37",
+      "title": "模态、pending防重入、菜单边界",
+      "checks": [
+        "overall:pending-save-blocks-escape-backdrop-and-duplicate-submit",
+        "menus:menu-is-clamped-in-zoomed-narrow-window-and-dismisses-on-scroll",
+        "overall:refresh-preserves-open-draft-and-stale-delete-is-rejected"
+      ]
+    },
+    {
+      "id": "A38",
+      "title": "写后刷新、跨日、保留滚动/草稿",
+      "checks": [
+        "overall:shared-write-refreshes-calendar-todos-with-scroll-preserved",
+        "overall:hidden-todos-and-calendar-remain-live-without-data-loss",
+        "clock:midnight-refreshes-highlight-score-and-preserves-draft",
+        "overall:corrupt-database-is-explicit-and-original-bytes-are-preserved"
+      ]
+    },
+    {
+      "id": "A39",
+      "title": "去除旧AI入口/API，无网络调用",
+      "checks": [
+        "overall:offline-home-and-empty-service-have-no-fabricated-data",
+        "overall:reopen-persists-both-semesters-layout-and-remains-offline",
+        "productivity:quick-input-is-review-only-and-cancel-is-zero-write"
+      ]
+    },
+    {
+      "id": "A40",
+      "title": "Agent未连接时独立使用",
+      "checks": [
+        "overall:offline-home-and-empty-service-have-no-fabricated-data",
+        "overall:reopen-persists-both-semesters-layout-and-remains-offline",
+        "overall:close-all-home-maximize-and-restore-keep-business-and-component"
+      ]
+    }
+  ]
+}
