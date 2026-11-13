@@ -18,3 +18,15 @@ test('tampered executable cache fails closed without rewriting source or cached 
 test('incomplete runtime cache is preserved and cannot be mistaken for a ready copy',()=>{
  const f=fixture(),a=f.run(),directory=path.dirname(a.executablePath);fs.renameSync(path.join(directory,'complete.json'),path.join(directory,'incomplete.evidence'));assert.throws(()=>f.run(),/Incomplete/);assert.ok(fs.existsSync(path.join(directory,'incomplete.evidence')));
 });
+test('transient cache publish denial retries the same intact staging tree',()=>{
+ const f=fixture(),original=fs.renameSync;let failures=0;
+ fs.renameSync=function(from,to){if(String(from).endsWith('.partial')&&failures++<2)throw Object.assign(Error('simulated temporary Windows lock'),{code:'EPERM'});return original(from,to);};
+ try{const a=f.run();assert.equal(failures,3);assert.equal(fs.readFileSync(a.executablePath,'utf8'),'synthetic executable, never launched');assert.equal(f.run().executablePath,a.executablePath);}
+ finally{fs.renameSync=original;}
+});
+test('persistent cache publish denial is bounded and preserves evidence without reporting ready',()=>{
+ const f=fixture(),original=fs.renameSync;let attempts=0;
+ fs.renameSync=function(from,to){if(String(from).endsWith('.partial')){attempts++;throw Object.assign(Error('simulated persistent Windows lock'),{code:'EBUSY'});}return original(from,to);};
+ try{assert.throws(()=>f.run(),{code:'EBUSY'});assert.equal(attempts,5);const copies=fs.readdirSync(path.join(f.options.storageRoot,'runtimes'));assert.equal(copies.length,1);assert.ok(copies[0].endsWith('.partial'));assert.ok(fs.existsSync(path.join(f.options.storageRoot,'runtimes',copies[0],'electron.exe')));}
+ finally{fs.renameSync=original;}
+});

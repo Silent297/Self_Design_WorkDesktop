@@ -39,8 +39,10 @@ let app,page,failure=null,currentCheck;
   await check('offline-home-and-empty-service-have-no-fabricated-data',async()=>{
    assert.equal((await read()).state,null);assert.equal(await page.locator('.module-entry').count(),4);
    await page.locator('#home [data-action="preset"][data-id="agent"]').click();
-   await page.locator('[data-module="agent"]').getByText('DeepSeek Harness 未连接',{exact:true}).waitFor();
-   assert.equal(await page.locator('[data-module="agent"] input,[data-module="agent"] textarea').count(),0);
+   await page.locator('.agent-status').getByText('尚未连接 DSH',{exact:true}).waitFor();
+   assert.equal(await page.locator('[data-module="agent"] input').count(),0);
+   assert.equal(await page.locator('[data-module="agent"]').getByRole('button',{name:'发送',exact:true}).isDisabled(),true);
+   assert.equal((await page.evaluate(()=>window.workbench.agent('status',{}))).data.status,'disconnected');
    assert.equal((await call('ai:schedule',{})).ok,false);assert.equal((await call('approve',{})).ok,false);
    assert.equal(await page.getByRole('button',{name:'AI 排程',exact:true}).count(),0);
   });

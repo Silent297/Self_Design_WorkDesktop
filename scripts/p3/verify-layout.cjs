@@ -83,7 +83,7 @@ async function check(name,fn) { await fn(); results.push({name,pass:true}); }
       assert.equal(await page.locator('#bottom-slot [data-module="notes"]').count(),0);
       await page.getByRole('button',{name:'折叠 Session 列表'}).click();
       assert.equal(await page.locator('.session-sidebar').isVisible(),false);
-      assert.ok(await page.getByText('DeepSeek Harness 未连接',{exact:true}).last().isVisible());
+      assert.ok(await page.locator('.agent-status').getByText('尚未连接 DSH',{exact:true}).isVisible());
     });
     await check('desktop-sizes-and-no-panel-overlap',async () => {
       for (const [width,height] of [[1440,900],[1024,768],[820,600]]) {
