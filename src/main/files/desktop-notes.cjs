@@ -1,10 +1,11 @@
 const fs=require('node:fs'),path=require('node:path'),{createHash,randomUUID}=require('node:crypto');
 const {createNotes}=require('./notes.cjs');
 const {resolveLink,imageInfo}=require('./note-links.cjs');
+const {createDrafts}=require('./note-drafts.cjs');
 const {object,check,fail,uuid,canonical}=require('../time/rules.cjs');
 const hash=value=>createHash('sha256').update(value).digest('hex');
 function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
- let connection=null,busy=false,dirty=false,disposed=false;
+ let connection=null,busy=false,dirty=false,disposed=false,draftPath=null;
  function connected(input){check(connection&&input.token===connection.token,'笔记目录授权已失效，请重新选择');return connection;}
  function record(filename,value){const temp=`${filename}.${randomUUID()}.tmp`;try{const fd=fs.openSync(temp,'wx');try{fs.writeFileSync(fd,JSON.stringify(value));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}fs.renameSync(temp,filename);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}}
  const methods={
@@ -15,13 +16,23 @@ function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
    if(selected.canceled||!selected.filePaths?.length)return {canceled:true};
    check(!disposed,'窗口已关闭');const root=path.resolve(selected.filePaths[0]),privateRoot=path.join(privateDirectory,'notes-snapshots',hash(root.toLowerCase()));
    fs.mkdirSync(privateRoot,{recursive:true});const notes=createNotes({root,privateRoot});
-   connection={token:randomUUID(),name:path.basename(root),root,privateRoot,notes};dirty=false;
+   const drafts=createDrafts({root,privateRoot,fault});
+   connection={token:randomUUID(),name:path.basename(root),root,privateRoot,notes,drafts};dirty=false;draftPath=null;
    return {canceled:false,...methods.status({})};
   },
   draft(input){object(input,['token','dirty']);connected(input);check(typeof input.dirty==='boolean','Invalid draft state');dirty=input.dirty;return {dirty};},
   release(input){object(input,['token']);connected(input);check(!dirty,'请先保存或放弃当前草稿');connection=null;return {released:true};},
   list(input){object(input,['token','path']);const {notes}=connected(input);return notes.list(input.path??'').sort((a,b)=>Number(b.directory)-Number(a.directory)||a.path.localeCompare(b.path,'zh-CN'));},
   read(input){object(input,['token','path']);return connected(input).notes.read(input.path);},
+  inspect(input){
+   object(input,['token','path','baseHash']);const {notes}=connected(input);check(/^sha256:[a-f0-9]{64}$/.test(input.baseHash),'基线哈希无效');
+   try{const note=notes.read(input.path);return {state:note.sha256===input.baseHash?'unchanged':'modified',sha256:note.sha256};}
+   catch(error){if(error.code==='NOT_FOUND')return {state:'missing'};throw error;}
+  },
+  checkpoints(input){object(input,['token']);return connected(input).drafts.list();},
+  checkpoint(input){object(input,['token','path','baseHash','baseBody','body']);const {drafts}=connected(input);const result=drafts.write(input);draftPath=result.path;dirty=true;return {path:result.path,updatedAt:result.updatedAt};},
+  recover(input){object(input,['token','path']);return connected(input).drafts.read(input.path);},
+  dropDraft(input){object(input,['token','path']);const result=connected(input).drafts.drop(input.path);if(draftPath?.toLowerCase()===input.path.toLowerCase())draftPath=null;return result;},
   resolve(input){object(input,['token','from','target','kind']);return resolveLink(connected(input).notes,input.from,input.target,input.kind);},
   async resource(input){
    object(input,['token','from','target','kind']);const {notes}=connected(input),link=await resolveLink(notes,input.from,input.target,input.kind);
@@ -65,7 +76,7 @@ function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
    return {matches,truncated,skipped,visited};
   },
  };
- return {get dirty(){return dirty;},get busy(){return busy;},dispose(){disposed=true;connection=null;},async call(method,input){
+ return {get dirty(){return dirty;},get busy(){return busy;},discard(){if(connection&&draftPath)connection.drafts.drop(draftPath);dirty=false;},dispose(){disposed=true;connection=null;},async call(method,input){
   try{check(!disposed,'笔记服务已关闭');check(typeof method==='string'&&Object.hasOwn(methods,method),'Unsupported notes method');
    check(Buffer.byteLength(JSON.stringify(input)??'')<=16*1024*1024,'Notes payload too large');
    if(busy)fail('CONFLICT','笔记操作尚未结束，请稍后重试');busy=true;

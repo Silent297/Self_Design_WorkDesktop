@@ -158,3 +158,9 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .notes-link-dialog button { display:block; margin:7px 0; overflow-wrap:anywhere; max-width:100%; text-align:left; }
 .notes-link-dialog::backdrop,.notes-image-dialog::backdrop { background:#15232f55; }
 .note-heading-target { background:#fff0b5; }
+.notes-notices { padding:0 10px 6px; flex:none; font-size:12px; overflow-wrap:anywhere; }
+.notes-notices p { margin:3px 0; }.notes-notices p:empty { display:none; }
+.notes-external { color:#8b4a12; background:#fff5dc; }.notes-recovery { color:#526873; }
+.notes-notices button { font-size:12px; padding:4px 8px; margin-right:6px; }
+.notes-recover-dialog { max-width:calc(100vw - 32px); max-height:80vh; overflow:auto; border:1px solid #d2dbe0; border-radius:8px; }
+.notes-recover-dialog button { margin:4px; }.notes-recover-dialog::backdrop { background:#15232f55; }

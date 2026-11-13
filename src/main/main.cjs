@@ -105,7 +105,7 @@ function createWindow() {
   });
   win.on('close',event=>{
     if(notes.busy){event.preventDefault();return;}
-    if(notes.dirty){event.preventDefault();if(dialog.showMessageBoxSync(win,{type:'question',title:'未保存的笔记',message:'笔记有未保存的修改。是否放弃草稿并关闭工作台？',buttons:['取消关闭','放弃草稿并关闭'],defaultId:0,cancelId:0})===1)win.destroy();}
+    if(notes.dirty){event.preventDefault();if(dialog.showMessageBoxSync(win,{type:'question',title:'未保存的笔记',message:'笔记有未保存的修改。是否放弃草稿并关闭工作台？',buttons:['取消关闭','放弃草稿并关闭'],defaultId:0,cancelId:0})===1){try{notes.discard();win.destroy();}catch{dialog.showMessageBoxSync(win,{type:'error',message:'草稿清理失败，窗口保持打开；请保留编辑内容。'});}}}
   });
   ipcMain.handle('transfer:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};

@@ -1,7 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const {randomUUID,createHash}=require('node:crypto');
 const root=path.resolve(__dirname,'../..'),runDir=path.join(root,'_work/p4',`service-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
-const sources=Object.fromEntries(['src/main/files/desktop-notes.cjs','src/main/files/notes.cjs','src/main/files/note-links.cjs','tests/p4/notes-desktop.test.cjs','tests/p4/links.test.cjs','tests/p4/link-fixture.cjs'].map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]));
+const sources=Object.fromEntries(['src/main/files/desktop-notes.cjs','src/main/files/notes.cjs','src/main/files/note-links.cjs','src/main/files/note-drafts.cjs','tests/p4/notes-desktop.test.cjs','tests/p4/links.test.cjs','tests/p4/link-fixture.cjs','tests/p4/recovery.test.cjs'].map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]));
 const records=[];
 for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
  if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
