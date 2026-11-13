@@ -1,18 +1,18 @@
 const {_electron}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {randomUUID,createHash}=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {root,prepare}=require('../p3/runtime.cjs'),{fixture}=require('../../tests/p5/fixture.cjs');
-const runDir=path.join(root,'_work/p5',`p5-01a-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
-const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','scripts/p5/verify-agent.cjs','package.json','dist/renderer.js'];
+const runDir=path.join(root,'_work/p5',`p5-01b1-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
+const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','package.json','dist/renderer.js'];
 const hashes=()=>Object.fromEntries(sourceFiles.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])),sources=hashes(),results=[];
 let app,page,host,failure;
 (async()=>{
  const check=async(name,fn)=>{await fn();results.push({name,pass:true});};
  try{
-  await check('Node-and-Electron-reader-tests',async()=>{
+  await check('Node-and-Electron-reader-and-controlled-conversation-tests',async()=>{
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:60000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 12\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 47\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -62,6 +62,6 @@ let app,page,host,failure;
  }catch(e){failure=String(e.stack||e);if(page&&!page.isClosed())await page.screenshot({path:path.join(runDir,'failure.png')}).catch(()=>{});}
  finally{if(app)await app.close().catch(()=>{});if(host)await host.close();}
  const sourceUnchangedDuringRun=JSON.stringify(sources)===JSON.stringify(hashes());
- const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01A cold-safe read-only Gateway protocol fixture; no real DSH sessions, model, credentials or streaming/prompt approval claim'};
+ const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01B-1 durable admission and normalized controlled-host fixture, plus P5-01A read-only desktop regression; no official controlled Host boot, real DSH sessions, model, credentials, or production chat claim'};
  fs.writeFileSync(path.join(runDir,'summary.json'),JSON.stringify(report,null,2),{flag:'wx'});console.log(JSON.stringify({pass:report.pass,evidence:path.join(runDir,'summary.json')},null,2));process.exitCode=report.pass?0:1;
 })();
