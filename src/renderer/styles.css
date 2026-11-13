@@ -152,3 +152,9 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .note-link { color:#326f9a; text-decoration:underline; }.note-resource { color:#75808a; }
 .notes-leave-dialog { border:1px solid #d2dbe0; border-radius:8px; padding:20px; max-width:calc(100vw - 24px); }
 .notes-leave-dialog::backdrop { background:#15232f55; }.notes-leave-dialog button { margin:4px; }
+.notes-preview .note-link { cursor:pointer; padding:0; border:0; background:transparent; font:inherit; text-align:left; }
+.notes-preview img,.notes-image-dialog img { max-width:100%; height:auto; display:block; }
+.notes-link-dialog,.notes-image-dialog { max-width:calc(100vw - 32px); max-height:80vh; overflow:auto; border:1px solid #d2dbe0; border-radius:8px; }
+.notes-link-dialog button { display:block; margin:7px 0; overflow-wrap:anywhere; max-width:100%; text-align:left; }
+.notes-link-dialog::backdrop,.notes-image-dialog::backdrop { background:#15232f55; }
+.note-heading-target { background:#fff0b5; }

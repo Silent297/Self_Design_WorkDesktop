@@ -89,10 +89,10 @@ function createNotes({ root, privateRoot }) {
       if (current.identity !== record.identity) fail('PATH_OUTSIDE_ROOT', 'Authorized directory identity changed');
     }
   }
-  function locate(input, allowMissing = false, directory = false) {
+  function locate(input, allowMissing = false, directory = false, resource = false) {
     rootsValid();
     const rel = relative(input, directory);
-    if (!directory && !/\.md$/i.test(rel)) fail('PERMISSION_DENIED', 'Only Markdown files are authorized');
+    if (!directory && !(resource ? /\.(png|jpe?g)$/i : /\.md$/i).test(rel)) fail('PERMISSION_DENIED', 'Unsupported authorized file type');
     let full = roots.root.path;
     const parts = rel ? rel.split('/') : [];
     for (const [index, component] of parts.entries()) {
@@ -119,8 +119,8 @@ function createNotes({ root, privateRoot }) {
     if (!directory && !stat.isFile()) fail('PERMISSION_DENIED', 'Expected a Markdown file');
     return { full, rel, stat };
   }
-  function read(input, allowMissing = false) {
-    const found = locate(input, allowMissing);
+  function read(input, allowMissing = false, resource = false) {
+    const found = locate(input, allowMissing, false, resource);
     if (!found.stat) return { path: found.rel, sha256: null, bytes: null, version: null };
     check(found.stat.size <= MAX_BYTES, 'Note exceeds the 4 MiB limit');
     const fd = fs.openSync(found.full, 'r');
@@ -143,10 +143,10 @@ function createNotes({ root, privateRoot }) {
         fail('EXTERNAL_CHANGE', 'Note changed during read');
       }
     } finally { fs.closeSync(fd); }
-    const again = locate(input);
+    const again = locate(input, false, false, resource);
     if (identity(again.stat) !== identity(found.stat)) fail('EXTERNAL_CHANGE', 'Note was replaced during read');
     const sha256 = digest(bytes);
-    return { path: found.rel, bytes, ...decode(bytes), sha256, mtime: again.stat.mtimeMs, version: sha256 };
+    return { path: found.rel, bytes, ...(resource ? {} : decode(bytes)), sha256, mtime: again.stat.mtimeMs, version: sha256 };
   }
   function blob(bytes) {
     if (bytes === null) return null;
@@ -277,19 +277,21 @@ function createNotes({ root, privateRoot }) {
       });
     },
     read(input) { const { bytes, ...view } = read(input); return view; },
+    resource(input) { return read(input, false, true); },
     preview(change) {
       return { path: change.path, before: change.baseHash === null ? null : decode(fromBlob(change.beforeBlob, change.baseHash)).body,
         after: change.afterHash === null ? null : decode(fromBlob(change.afterBlob, change.afterHash)).body };
     },
-    list(input = '', grants = ['']) {
+    list(input = '', grants = [''], resources = false) {
       scope(input, grants);
       const directory = locate(input, false, true);
       return fs.readdirSync(directory.full, { withFileTypes: true }).flatMap(entry => {
         try {
           const rel = input ? `${input}/${entry.name}` : entry.name;
           scope(rel, grants);
-          locate(rel, false, entry.isDirectory());
-          if (!entry.isDirectory() && !/\.md$/i.test(entry.name)) return [];
+          const resource = resources && /\.(png|jpe?g)$/i.test(entry.name);
+          locate(rel, false, entry.isDirectory(), resource);
+          if (!entry.isDirectory() && !/\.md$/i.test(entry.name) && !resource) return [];
           return [{ path: rel, directory: entry.isDirectory() }];
         } catch (error) {
           if (['PATH_OUTSIDE_ROOT', 'PERMISSION_DENIED'].includes(error.code)) return [];

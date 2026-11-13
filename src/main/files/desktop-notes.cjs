@@ -1,5 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),{createHash,randomUUID}=require('node:crypto');
 const {createNotes}=require('./notes.cjs');
+const {resolveLink,imageInfo}=require('./note-links.cjs');
 const {object,check,fail,uuid,canonical}=require('../time/rules.cjs');
 const hash=value=>createHash('sha256').update(value).digest('hex');
 function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
@@ -21,6 +22,13 @@ function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
   release(input){object(input,['token']);connected(input);check(!dirty,'请先保存或放弃当前草稿');connection=null;return {released:true};},
   list(input){object(input,['token','path']);const {notes}=connected(input);return notes.list(input.path??'').sort((a,b)=>Number(b.directory)-Number(a.directory)||a.path.localeCompare(b.path,'zh-CN'));},
   read(input){object(input,['token','path']);return connected(input).notes.read(input.path);},
+  resolve(input){object(input,['token','from','target','kind']);return resolveLink(connected(input).notes,input.from,input.target,input.kind);},
+  async resource(input){
+   object(input,['token','from','target','kind']);const {notes}=connected(input),link=await resolveLink(notes,input.from,input.target,input.kind);
+   check(link.type==='image'&&link.status==='found','图片不存在、重名或搜索不完整，请使用明确相对路径');
+   const note=notes.resource(link.path),info=imageInfo(note.bytes,link.path);
+   return {path:note.path,sha256:note.sha256,bytes:note.bytes.length,...info,dataUrl:`data:${info.mime};base64,${note.bytes.toString('base64')}`};
+  },
   save(input){
    object(input,['token','path','baseHash','body','requestId']);const c=connected(input);uuid(input.requestId);
    check(typeof input.body==='string'&&Buffer.byteLength(input.body)<=4*1024*1024,'笔记不能超过 4 MiB');

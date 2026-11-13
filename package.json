@@ -13,6 +13,7 @@
     "test:layout": "node --test tests/p3/*.test.cjs",
     "test:notes": "node --test tests/p4/*.test.cjs",
     "verify:notes": "node scripts/p4/verify-notes.cjs",
+    "verify:note-links": "node scripts/p4/verify-links.cjs",
     "verify:layout": "node scripts/p3/verify-layout.cjs",
     "verify:time": "node scripts/p3/verify-time-ui.cjs",
     "verify:time-operations": "node scripts/p3/verify-time-operations.cjs",
