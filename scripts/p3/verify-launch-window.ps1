@@ -27,6 +27,12 @@ try {
         $pattern.Invoke()
     } else {
         $navigation.SetFocus()
+        # UI Automation can report the old focus immediately after SetFocus.
+        # Wait for the same assertion; do not send Enter until focus is observed.
+        $focusDeadline = [DateTime]::UtcNow.AddSeconds(2)
+        while (!$navigation.Current.HasKeyboardFocus -and [DateTime]::UtcNow -lt $focusDeadline) {
+            Start-Sleep -Milliseconds 50
+        }
         if (!$navigation.Current.HasKeyboardFocus) { throw 'Navigation did not receive keyboard focus' }
         [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     }

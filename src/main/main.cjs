@@ -98,6 +98,15 @@ function createWindow() {
       return time;
   }
   const transfer=require('./transfer.cjs').createTransfer({getTime,dialog,parent:win,privateDirectory:app.getPath('userData')});
+  const notes=require('./files/desktop-notes.cjs').createDesktopNotes({dialog,parent:win,privateDirectory:app.getPath('userData')});
+  ipcMain.handle('notes:call',(event,method,input)=>{
+    if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};
+    return notes.call(method,input);
+  });
+  win.on('close',event=>{
+    if(notes.busy){event.preventDefault();return;}
+    if(notes.dirty){event.preventDefault();if(dialog.showMessageBoxSync(win,{type:'question',title:'未保存的笔记',message:'笔记有未保存的修改。是否放弃草稿并关闭工作台？',buttons:['取消关闭','放弃草稿并关闭'],defaultId:0,cancelId:0})===1)win.destroy();}
+  });
   ipcMain.handle('transfer:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};
     return transfer.call(method,input);
@@ -108,7 +117,7 @@ function createWindow() {
       return getTime().call(method,input);
     } catch { return {ok:false,error:{code:'STORAGE_ERROR',message:'时间数据库无法打开，请保留原文件并检查恢复。'}}; }
   });
-  win.on('closed', () => { clearTimeout(startupTimer); transfer.dispose();time?.close(); time = null; });
+  win.on('closed', () => { clearTimeout(startupTimer); notes.dispose();transfer.dispose();time?.close(); time = null; });
   for (const [channel, fn] of [['layout:read', () => preferences.read()], ['layout:write', input => preferences.write(input)]]) {
     ipcMain.handle(channel, (event, input) => {
       if (!allowed(event)) return { ok: false, error: 'PERMISSION_DENIED' };

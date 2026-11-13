@@ -1,0 +1,68 @@
+const fs=require('node:fs'),path=require('node:path'),{createHash,randomUUID}=require('node:crypto');
+const {createNotes}=require('./notes.cjs');
+const {object,check,fail,uuid,canonical}=require('../time/rules.cjs');
+const hash=value=>createHash('sha256').update(value).digest('hex');
+function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
+ let connection=null,busy=false,dirty=false,disposed=false;
+ function connected(input){check(connection&&input.token===connection.token,'笔记目录授权已失效，请重新选择');return connection;}
+ function record(filename,value){const temp=`${filename}.${randomUUID()}.tmp`;try{const fd=fs.openSync(temp,'wx');try{fs.writeFileSync(fd,JSON.stringify(value));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}fs.renameSync(temp,filename);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}}
+ const methods={
+  status(input){object(input,[]);return connection?{connected:true,token:connection.token,name:connection.name,root:connection.root}:{connected:false};},
+  async pick(input){
+   object(input,[]);check(!dirty,'请先保存或放弃当前草稿');
+   const selected=await dialog.showOpenDialog(parent,{title:'选择笔记文件夹',properties:['openDirectory']});
+   if(selected.canceled||!selected.filePaths?.length)return {canceled:true};
+   check(!disposed,'窗口已关闭');const root=path.resolve(selected.filePaths[0]),privateRoot=path.join(privateDirectory,'notes-snapshots',hash(root.toLowerCase()));
+   fs.mkdirSync(privateRoot,{recursive:true});const notes=createNotes({root,privateRoot});
+   connection={token:randomUUID(),name:path.basename(root),root,privateRoot,notes};dirty=false;
+   return {canceled:false,...methods.status({})};
+  },
+  draft(input){object(input,['token','dirty']);connected(input);check(typeof input.dirty==='boolean','Invalid draft state');dirty=input.dirty;return {dirty};},
+  release(input){object(input,['token']);connected(input);check(!dirty,'请先保存或放弃当前草稿');connection=null;return {released:true};},
+  list(input){object(input,['token','path']);const {notes}=connected(input);return notes.list(input.path??'').sort((a,b)=>Number(b.directory)-Number(a.directory)||a.path.localeCompare(b.path,'zh-CN'));},
+  read(input){object(input,['token','path']);return connected(input).notes.read(input.path);},
+  save(input){
+   object(input,['token','path','baseHash','body','requestId']);const c=connected(input);uuid(input.requestId);
+   check(typeof input.body==='string'&&Buffer.byteLength(input.body)<=4*1024*1024,'笔记不能超过 4 MiB');
+   const requestHash=hash(canonical({path:input.path,baseHash:input.baseHash,body:input.body})),filename=path.join(c.privateRoot,`save-${input.requestId}.json`);
+   let entry;
+   if(fs.existsSync(filename)){
+    entry=JSON.parse(fs.readFileSync(filename,'utf8'));check(entry.requestHash===requestHash,'保存意图已变化，请重新保存');
+    const inspected=c.notes.inspect([entry.change])[0];
+    if(inspected.state==='after')return {...c.notes.read(input.path),replayed:true};
+    if(entry.status==='done'||inspected.state!=='before')fail('EXTERNAL_CHANGE','文件已发生后续修改，旧保存不能重放');
+    c.notes.preflight([entry.change],true);
+   }else{
+    const current=c.notes.read(input.path);
+    if(current.sha256!==input.baseHash)fail('EXTERNAL_CHANGE','文件已被外部修改，请保留草稿并重新读取');
+    // CodeMirror normalizes line separators; preserve the original on-disk format.
+    if(current.body.replace(/\r\n|\r/g,'\n')===input.body.replace(/\r\n|\r/g,'\n'))return current;
+    entry={requestHash,status:'prepared',change:c.notes.prepare({entityType:'file',path:input.path,op:'update',baseHash:input.baseHash,after:input.body})};
+    record(filename,entry);c.notes.preflight([entry.change]);
+   }
+   c.notes.replace(entry.change,false,false,fault);entry.status='done';record(filename,entry);
+   return c.notes.read(input.path);
+  },
+  async search(input){
+   object(input,['token','query']);const {notes}=connected(input);check(typeof input.query==='string'&&input.query.trim().length>0&&input.query.length<=200,'搜索词需为 1–200 个字符');
+   const query=input.query.toLocaleLowerCase(),queue=[''],matches=[];let visited=0,bytes=0,skipped=0,truncated=false;
+   while(queue.length){const directory=queue.shift();for(const entry of notes.list(directory)){
+    if(++visited>3000||bytes>=32*1024*1024||matches.length>=100){truncated=true;break;}
+    if(entry.directory){queue.push(entry.path);continue;}
+    try{const note=notes.read(entry.path);const size=Buffer.byteLength(note.body);if(bytes+size>32*1024*1024){truncated=true;break;}bytes+=size;const index=note.body.toLocaleLowerCase().indexOf(query);
+     if(index>=0||entry.path.toLocaleLowerCase().includes(query)){const before=index>=0?note.body.slice(0,index):'';matches.push({path:entry.path,line:index>=0?before.split(/\r\n|\r|\n/).length:null,excerpt:index>=0?note.body.slice(Math.max(0,index-30),index+100):'文件名匹配'});}
+    }catch{skipped++;}
+    if(visited%25===0)await new Promise(resolve=>setImmediate(resolve));
+   }if(truncated)break;}
+   return {matches,truncated,skipped,visited};
+  },
+ };
+ return {get dirty(){return dirty;},get busy(){return busy;},dispose(){disposed=true;connection=null;},async call(method,input){
+  try{check(!disposed,'笔记服务已关闭');check(typeof method==='string'&&Object.hasOwn(methods,method),'Unsupported notes method');
+   check(Buffer.byteLength(JSON.stringify(input)??'')<=16*1024*1024,'Notes payload too large');
+   if(busy)fail('CONFLICT','笔记操作尚未结束，请稍后重试');busy=true;
+   try{return {ok:true,data:await methods[method](input)};}finally{busy=false;}
+  }catch(error){return {ok:false,error:{code:error.code||'NOTES_ERROR',message:['VALIDATION_ERROR','EXTERNAL_CHANGE','PATH_OUTSIDE_ROOT','PERMISSION_DENIED','NOT_FOUND','CONFLICT'].includes(error.code)?error.message:'笔记操作失败，请检查文件、目录授权或权限；草稿仍保留。'}};}
+ }};
+}
+module.exports={createDesktopNotes};

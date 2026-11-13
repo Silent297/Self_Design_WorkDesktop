@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('workbench', {
   saveTimeView: state => ipcRenderer.invoke('time-view:write', state),
   time: (method, input) => ipcRenderer.invoke('time:call', method, input),
   transfer: (method,input) => ipcRenderer.invoke('transfer:call',method,input),
+  notes: (method,input) => ipcRenderer.invoke('notes:call',method,input),
   onTimeChanged: listener => {
     const handler = (_event, payload) => listener(payload);
     ipcRenderer.on('time:changed', handler);

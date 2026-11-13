@@ -1,6 +1,7 @@
 import { createIcons, CalendarDays, ListTodo, NotebookPen, Bot, House, Maximize2, Minimize2, X, RotateCcw, PanelLeftClose } from 'lucide';
 import layout from '../shared/layout.cjs';
 import { mountTime } from './time.js';
+import { mountNotes } from './notes.js';
 
 const registry = [
   { id: 'calendar', name: '日程', icon: 'calendar-days', color: 'green', status: '时间服务未接入' },
@@ -64,6 +65,7 @@ function render() {
   resize(); createIcons({ icons });
 }
 mountTime(modules.get('calendar').querySelector('.panel-body'), modules.get('todos').querySelector('.panel-body'));
+mountNotes(modules.get('notes').querySelector('.panel-body'));
 function resize() {
   const panels = document.getElementById('panels');
   const width = panels.clientWidth;
