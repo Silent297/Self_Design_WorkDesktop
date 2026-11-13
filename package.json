@@ -15,6 +15,8 @@
     "verify:notes": "node scripts/p4/verify-notes.cjs",
     "verify:note-links": "node scripts/p4/verify-links.cjs",
     "verify:note-recovery": "node scripts/p4/verify-recovery.cjs",
+    "verify:p4-samples": "node scripts/p4/verify-samples.cjs",
+    "verify:p4": "node scripts/p4/run-acceptance.cjs",
     "verify:layout": "node scripts/p3/verify-layout.cjs",
     "verify:time": "node scripts/p3/verify-time-ui.cjs",
     "verify:time-operations": "node scripts/p3/verify-time-operations.cjs",

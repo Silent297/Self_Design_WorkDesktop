@@ -1,0 +1,61 @@
+{
+  "scope": "P4笔记模块；原件只读抽样，编辑与故障仅在隔离副本；不等于产品A01-A20全部完成",
+  "cases": [
+    {
+      "id": "P4-C01", "title": "目录选择、中文路径、令牌及可信窗口",
+      "checks": ["notes:unconnected-module-and-real-native-folder-cancel-have-no-note-access", "notes:main-frame-and-arbitrary-root-boundaries-are-enforced", "notes:selected-directory-lazy-tree-and-chinese-filenames", "notes:disconnect-and-restart-require-new-folder-consent-with-saved-files-intact"]
+    },
+    {
+      "id": "P4-C02", "title": "源码编辑、实时预览及保留编码换行的手工保存",
+      "checks": ["notes:live-preview-renders-markdown-and-inerts-html-links-images", "notes:ctrl-s-writes-original-file-preserving-BOM-and-CRLF-with-private-snapshot", "samples:all-selected-real-notes-match-main-process-hashes-and-rendered-preview-text", "samples:editing-the-real-byte-copy-preserves-its-format-and-never-writes-the-original"]
+    },
+    {
+      "id": "P4-C03", "title": "有界搜索与大文档",
+      "checks": ["notes:bounded-body-search-excludes-private-files-and-opens-results", "notes:one-megabyte-note-load-preview-and-editor-remain-operable", "service:node", "service:electron"]
+    },
+    {
+      "id": "P4-C04", "title": "普通与Wiki链接、别名和标题定位",
+      "checks": ["links:normal-markdown-link-navigates-and-scrolls-to-heading-with-relative-return", "links:wiki-alias-qualified-path-and-keyboard-enter-navigate", "links:same-note-and-missing-heading-feedback-are-explicit", "samples:real-Wiki-links-navigate-only-between-allowlisted-original-notes"]
+    },
+    {
+      "id": "P4-C05", "title": "重名选择、缺失目标及取消不创建文件",
+      "checks": ["links:duplicate-name-picker-keeps-root-and-nested-files-distinct", "links:canceling-disambiguation-or-missing-target-does-not-create-or-change-files", "links:dirty-link-switch-cancel-and-save-continue-preserve-the-source-draft"]
+    },
+    {
+      "id": "P4-C06", "title": "受控PNG/JPEG、展示预算及过时结果",
+      "checks": ["links:local-PNG-JPEG-and-Wiki-image-embeds-decode-with-remote-and-broken-placeholders", "links:image-file-link-opens-an-in-app-preview-and-closes-with-Escape", "links:preview-image-count-is-bounded-and-source-mode-has-no-attachment-IO", "links:stale-image-response-cannot-repopulate-a-disconnected-preview"]
+    },
+    {
+      "id": "P4-C07", "title": "外部变更提示与拒绝冲突覆盖",
+      "checks": ["recovery:poll-detects-external-edit-without-replacing-even-a-clean-editor", "recovery:dirty-external-edit-blocks-save-and-keeps-a-persistent-copy", "recovery:reload-cancel-retains-draft-and-explicit-discard-clears-recovery-before-reload", "samples:external-edit-on-copy-keeps-the-draft-and-rejects-overwrite"]
+    },
+    {
+      "id": "P4-C08", "title": "移动和删除后保留草稿，不复活原路径",
+      "checks": ["recovery:external-rename-refreshes-on-request-and-never-recreates-the-old-source", "recovery:missing-file-draft-restores-to-editor-but-does-not-recreate-the-file", "samples:moving-the-copy-does-not-recreate-it-and-final-original-hashes-are-identical"]
+    },
+    {
+      "id": "P4-C09", "title": "异常退出后恢复，保持旧保存基线",
+      "checks": ["recovery:forced-process-exit-preserves-the-last-acknowledged-draft-without-source-write", "recovery:restore-choice-retains-old-baseline-and-still-rejects-newer-disk-content", "samples:copy-draft-survives-immediate-process-exit-and-retains-the-old-baseline"]
+    },
+    {
+      "id": "P4-C10", "title": "保存继续、明确放弃、损坏副本及刷新保护",
+      "checks": ["notes:unsaved-file-switch-cancel-discard-and-save-continue-are-explicit", "notes:dirty-window-reloads-are-blocked-repeatedly-with-editor-and-native-close-protection-intact", "recovery:native-explicit-discard-removes-active-recovery-and-restart-has-none", "recovery:explicit-recovery-deletion-is-confirmed-and-independent-of-source-files", "recovery:corrupt-recovery-copy-is-preserved-and-cannot-misreport-a-successful-source-save"]
+    },
+    {
+      "id": "P4-C11", "title": "同屏、隐藏放大恢复及窄窗口缩放",
+      "checks": ["notes:hide-agent-switch-maximize-restore-preserve-notes-and-calendar", "notes:narrow-125-percent-zoom-and-native-capture-show-usable-editor", "links:narrow-zoomed-disambiguation-controls-and-image-preview-stay-in-viewport", "recovery:narrow-125-percent-recovery-and-conflict-controls-remain-visible", "samples:actual-note-stays-visible-with-calendar-and-todos-and-has-a-redacted-layout-capture", "samples:real-note-at-820-and-125-percent-keeps-editor-preview-and-controls-inside-the-window"]
+    },
+    {
+      "id": "P4-C12", "title": "真实样本只读、原件前后哈希、正文不入Git",
+      "checks": ["samples:selected-originals-and-exact-byte-copies-match-the-private-manifest", "samples:original-mode-installs-an-allowlist-and-denies-all-source-writes-search-and-unsampled-reads", "samples:disconnect-revokes-original-capability-and-originals-still-match", "samples:moving-the-copy-does-not-recreate-it-and-final-original-hashes-are-identical"]
+    },
+    {
+      "id": "P4-C13", "title": "路径、脚本、外部协议和预览转义",
+      "checks": ["links:external-file-protocol-and-unsupported-PDF-cannot-open-navigation", "links:wiki-alias-and-target-attributes-stay-escaped-and-cannot-inject-DOM", "links:source-mode-does-not-read-attachments-and-code-fences-remain-literal", "service:node", "service:electron", "regression:foundation"]
+    },
+    {
+      "id": "P4-C14", "title": "保存回执重试与既有模块回归",
+      "checks": ["notes:lost-save-receipt-retains-draft-and-retries-the-same-intent", "regression:layout", "regression:overall", "regression:launch-1", "regression:launch-2", "regression:launch-3"]
+    }
+  ]
+}
