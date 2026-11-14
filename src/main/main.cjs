@@ -100,6 +100,12 @@ function createWindow() {
   const transfer=require('./transfer.cjs').createTransfer({getTime,dialog,parent:win,privateDirectory:app.getPath('userData')});
   const notes=require('./files/desktop-notes.cjs').createDesktopNotes({dialog,parent:win,privateDirectory:app.getPath('userData')});
   const agent=require('./agent/desktop-agent.cjs').createDesktopAgent({changed:data=>{if(!win.isDestroyed())win.webContents.send('agent:changed',data);}});
+  const ownedAgent=require('./agent/owned-desktop.cjs').createOwnedDesktop({root:path.join(app.getPath('userData'),'agent-synthetic-validation'),changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
+  ipcMain.handle('owned-agent:call',(event,method,input)=>{
+    if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED'}};
+    return ownedAgent.call(method,input);
+  });
+  win.on('closed',()=>{void ownedAgent.close().catch(()=>{});});
   ipcMain.handle('agent:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};
     return agent.call(method,input);

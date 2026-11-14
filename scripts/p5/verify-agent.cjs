@@ -4,6 +4,7 @@ const {root,prepare}=require('../p3/runtime.cjs'),{fixture}=require('../../tests
 const runDir=path.join(root,'_work/p5',`p5-01b2-desktop-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','package.json','dist/renderer.js'];
 sourceFiles.push('src/main/agent/owned-conversation-service.cjs','tests/p5/service.test.cjs');
+sourceFiles.push('src/main/agent/owned-desktop.cjs','src/renderer/owned-agent.js','tests/p5/owned-desktop.test.cjs');
 sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs');
 const hashes=()=>Object.fromEntries(sourceFiles.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])),sources=hashes(),results=[];
 let app,page,host,failure;
@@ -14,7 +15,7 @@ let app,page,host,failure;
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:60000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 62\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 64\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -60,10 +61,30 @@ let app,page,host,failure;
    const b=await page.locator('.agent-connect-dialog').boundingBox(),viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));assert.ok(b.x>=0&&b.y>=0&&b.x+b.width<=viewport.width+1&&b.y+b.height<=viewport.height+1);await page.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'agent-820-125.png'),Buffer.from(png,'base64'),{flag:'wx'});
   });
+  await check('owned-IPC-denies-untrusted-and-arbitrary-host-configuration',async()=>{
+   const refused=await app.evaluate(async({ipcMain,BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return ipcMain._invokeHandlers.get('owned-agent:call')({sender:w.webContents,senderFrame:{url:w.webContents.getURL()}},'connect',{mode:'synthetic-validation'});});assert.equal(refused.error.code,'PERMISSION_DENIED');
+   const r=await page.evaluate(()=>window.workbench.ownedAgent('connect',{mode:'synthetic-validation',root:'foreign'}));assert.equal(r.ok,false);assert.equal(r.data.phase,'disconnected');
+   assert.equal((await page.evaluate(()=>window.workbench.ownedAgent('prompt',{}))).ok,false);
+  });
+  await check('explicit-synthetic-UI-connect-send-and-text-only-output',async()=>{
+   await page.locator('[data-owned-open]').click();await page.locator('[data-owned="connect"]').click();await page.locator('.owned-status').filter({hasText:'connected'}).waitFor();
+   await page.getByLabel('验证消息',{exact:true}).fill('<img src=x onerror=alert(1)>中文');await page.locator('[data-owned="send"]').click();
+   await page.locator('.owned-status').filter({hasText:'completed'}).waitFor();assert.equal(await page.locator('.owned-output').textContent(),'synthetic: <img src=x onerror=alert(1)>中文');assert.equal(await page.locator('.owned-output img').count(),0);
+  });
+  await check('synthetic-stream-cancel-reconcile-and-dialog-draft-retention',async()=>{
+   await page.getByLabel('验证消息',{exact:true}).fill('[slow]'+'x'.repeat(240));await page.locator('[data-owned="send"]').click();
+   await page.waitForFunction(()=>!document.querySelector('[data-owned="cancel"]').disabled);await page.locator('[data-owned="cancel"]').click();await page.locator('.owned-status').filter({hasText:'aborted'}).waitFor();
+   await page.locator('[data-owned="reconcile"]').click();await page.locator('.owned-status').filter({hasText:'aborted'}).waitFor();
+   await page.getByLabel('验证消息',{exact:true}).fill('保留验证草稿');await page.locator('[data-owned="close"]').click();await page.locator('[data-owned-open]').click();assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'保留验证草稿');
+   const b=await page.locator('.owned-agent-dialog').boundingBox(),v=await page.evaluate(()=>({w:innerWidth,h:innerHeight}));assert.ok(b.x>=0&&b.y>=0&&b.x+b.width<=v.w+1&&b.y+b.height<=v.h+1);
+   await page.locator('[data-owned="disconnect"]').click();await page.locator('.owned-status').filter({hasText:'disconnected'}).waitFor();assert.equal(await page.locator('[data-owned="send"]').isDisabled(),true);
+   assert.equal(await page.locator('.owned-agent-dialog').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+   const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'owned-synthetic-ui.png'),Buffer.from(png,'base64'),{flag:'wx'});await page.locator('[data-owned="close"]').click();
+  });
   await check('only-cold-safe-methods-and-no-renderer-error',async()=>{assert.ok(host.requests.every(x=>['session/list','session/projections','session/page'].includes(x.method)));assert.deepEqual(errors,[]);});
  }catch(e){failure=String(e.stack||e);if(page&&!page.isClosed())await page.screenshot({path:path.join(runDir,'failure.png')}).catch(()=>{});}
  finally{if(app)await app.close().catch(()=>{});if(host)await host.close();}
  const sourceUnchangedDuringRun=JSON.stringify(sources)===JSON.stringify(hashes());
- const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01B-2 unit coverage and P5-01A read-only desktop regression; official isolated Host validation runs separately via verify:owned-host; no original DSH sessions/model credentials or production chat claim'};
+ const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01B-3B owned synthetic UI/IPC and official deterministic model, plus external read-only desktop regression; no original DSH sessions/credentials or external model calls; packaging and production model chat pending'};
  fs.writeFileSync(path.join(runDir,'summary.json'),JSON.stringify(report,null,2),{flag:'wx'});console.log(JSON.stringify({pass:report.pass,evidence:path.join(runDir,'summary.json')},null,2));process.exitCode=report.pass?0:1;
 })();

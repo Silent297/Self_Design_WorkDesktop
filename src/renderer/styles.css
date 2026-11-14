@@ -138,6 +138,12 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .agent-connect-dialog { max-width:520px; width:calc(100vw - 40px); max-height:calc(100vh - 40px); overflow:auto; border:1px solid #dce0e3; border-radius:10px; padding:20px; }
 .agent-connect-dialog p { font-size:13px; line-height:1.6; }
 .agent-connect-dialog input { display:block; width:100%; margin:8px 0; }
+.owned-agent-dialog { box-sizing:border-box; width:640px; max-width:calc(100vw - 32px); max-height:calc(100vh - 32px); overflow:auto; padding:20px; border:1px solid #dce0e3; border-radius:10px; }
+.owned-agent-dialog::backdrop { background:#15232f55; }
+.owned-agent-dialog button { margin:4px; }
+.owned-agent-dialog textarea { display:block; box-sizing:border-box; width:100%; min-height:70px; }
+.owned-output { white-space:pre-wrap; overflow-wrap:anywhere; max-height:200px; overflow:auto; }
+.owned-session { overflow-wrap:anywhere; }
 .divider { touch-action: none; position: relative; } .divider:hover, .divider.dragging { background: #b9d8ce; } .vertical { cursor: col-resize; } .horizontal { cursor: row-resize; }
 .smoke-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; } .smoke-layout>section { padding: 16px; background: white; min-width: 0; }
 @media(max-width:760px) {

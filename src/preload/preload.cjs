@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld('workbench', {
   transfer: (method,input) => ipcRenderer.invoke('transfer:call',method,input),
   notes: (method,input) => ipcRenderer.invoke('notes:call',method,input),
   agent: (method,input) => ipcRenderer.invoke('agent:call',method,input),
+  ownedAgent: (method,input) => ipcRenderer.invoke('owned-agent:call',method,input),
+  onOwnedAgentChanged: listener => {
+    const handler = (_event,payload) => listener(payload);
+    ipcRenderer.on('owned-agent:changed',handler);
+    return () => ipcRenderer.removeListener('owned-agent:changed',handler);
+  },
   onAgentChanged: listener => {
     const handler = (_event,payload) => listener(payload);
     ipcRenderer.on('agent:changed',handler);

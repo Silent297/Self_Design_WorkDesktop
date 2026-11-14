@@ -1,3 +1,4 @@
+import { mountOwnedAgent } from './owned-agent.js';
 export function mountAgent(panel) {
   panel.classList.add('agent-body');
   panel.innerHTML = `<aside class="session-sidebar"><h3>Sessions</h3><button data-agent="list">刷新列表</button><div class="agent-sessions"></div></aside>
@@ -43,4 +44,5 @@ export function mountAgent(panel) {
   dialog.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const value = url.value; url.value = ''; dialog.close(); void call('connect', { url: value }); });
   window.workbench?.onAgentChanged(next => render(next));
   if (window.workbench?.agent) void call('status'); else render();
+  mountOwnedAgent(panel);
 }
