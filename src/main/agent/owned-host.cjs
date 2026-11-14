@@ -3,6 +3,11 @@ const path = require('node:path'), { fork } = require('node:child_process'), { r
 const { owner, directory, hash, fail } = require('./host-storage.cjs');
 const EXE = 'D:\\DSHDesktop\\Official\\DeepSeek Harness.exe';
 const ARCHIVE_SHA256 = 'e1b6f25fa937da98086c3e77af77aa14791105963c4d337a1c42179d232c6915';
+function workerPath(directoryName = __dirname) {
+  const parts = directoryName.split(path.sep), index = parts.lastIndexOf('app.asar');
+  if (index >= 0) parts[index] = 'app.asar.unpacked';
+  return path.join(parts.join(path.sep), 'host-worker.cjs');
+}
 function environment(root) {
   const systemRoot = process.env.SystemRoot || 'C:\\Windows';
   return { SystemRoot: systemRoot, WINDIR: systemRoot, ComSpec: path.join(systemRoot, 'System32/cmd.exe'),
@@ -15,7 +20,7 @@ async function startOwnedHost({ root, mode, timeoutMs = 30000 }) {
   root = path.resolve(root); const own = owner(root, true), rootId = directory(root);
   if (hash(fs.readFileSync(path.join(path.dirname(EXE), 'resources/app.asar'))) !== ARCHIVE_SHA256) fail('INSTALL_UNSUPPORTED');
   const nonce = randomUUID(), pending = new Map(), subscriptions = new Map(); let ready = false, closed = false, stopping = false;
-  const child = fork(path.join(__dirname, 'host-worker.cjs'), [root, nonce], { execPath: EXE, execArgv: [], cwd: root, env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  const child = fork(workerPath(), [root, nonce], { execPath: EXE, execArgv: [], cwd: root, env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   let exited; const exit = new Promise(resolve => { exited = resolve; });
   function rejectAll() {
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' })); } pending.clear();
@@ -73,4 +78,4 @@ async function startOwnedHost({ root, mode, timeoutMs = 30000 }) {
     },
   });
 }
-module.exports = { startOwnedHost, environment };
+module.exports = { startOwnedHost, environment, workerPath };

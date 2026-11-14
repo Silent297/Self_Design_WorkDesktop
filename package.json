@@ -21,6 +21,7 @@
     "verify:agent": "node scripts/p5/verify-agent.cjs",
     "verify:owned-host": "node scripts/p5/verify-owned-host.cjs",
     "verify:owned-service": "node scripts/p5/verify-owned-service.cjs",
+    "verify:packaged-agent": "node scripts/p5/verify-packaged-agent.cjs",
     "verify:layout": "node scripts/p3/verify-layout.cjs",
     "verify:time": "node scripts/p3/verify-time-ui.cjs",
     "verify:time-operations": "node scripts/p3/verify-time-operations.cjs",
@@ -51,6 +52,7 @@
     "appId": "com.selfdesign.workdesktop",
     "productName": "SelfDesignWorkDesktop",
     "asar": true,
+    "asarUnpack": ["src/main/agent/**/*"],
     "electronDist": "node_modules/electron/dist",
     "files": [
       "src/main/**/*",
