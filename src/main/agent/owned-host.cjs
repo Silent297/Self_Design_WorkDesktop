@@ -15,6 +15,17 @@ function environment(root) {
     USERPROFILE: path.join(root, 'user'), HOME: path.join(root, 'user'), APPDATA: path.join(root, 'appdata'), LOCALAPPDATA: path.join(root, 'local'),
     ELECTRON_RUN_AS_NODE: '1', DSH_HOME: path.join(root, 'home'), DSH_TELEMETRY_DISABLED: '1' };
 }
+function forkWorker(root, nonce, mode) {
+  const child = fork(workerPath(), [root, nonce, mode], { execPath: EXE, execArgv: [],
+    cwd: path.toNamespacedPath(root), env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  let finish;const exit=new Promise(resolve=>{finish=resolve;});
+  child.once('close',finish);
+  // Windows can leave the inherited IPC pipe open when spawn fails before a
+  // child exists, without ever emitting close. Only this no-PID failure is
+  // terminal without close; a successfully spawned child must really exit.
+  child.on('error', () => { if (!child.pid) { try { child.disconnect(); } catch {} finish(); } });
+  return {child,exit};
+}
 async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
   if (process.platform !== 'win32' || !['synthetic-validation','real-chat'].includes(mode) || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) fail('INVALID_HOST');
   if(mode==='real-chat')modelConfig=require('./model-config.cjs').validate(modelConfig);
@@ -22,13 +33,12 @@ async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
   root = path.resolve(root); const own = owner(root, true, mode), rootId = directory(root);
   if (hash(fs.readFileSync(path.join(path.dirname(EXE), 'resources/app.asar'))) !== ARCHIVE_SHA256) fail('INSTALL_UNSUPPORTED');
   const nonce = randomUUID(), pending = new Map(), subscriptions = new Map(); let ready = false, closed = false, stopping = false;
-  const child = fork(workerPath(), [root, nonce, mode], { execPath: EXE, execArgv: [], cwd: root, env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
-  let exited; const exit = new Promise(resolve => { exited = resolve; });
+  const {child,exit} = forkWorker(root, nonce, mode);
   function rejectAll() {
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' })); } pending.clear();
     for (const sub of subscriptions.values()) sub.onClose(); subscriptions.clear();
   }
-  child.once('close', () => { closed = true; ready = false; rejectAll(); exited(); });
+  void exit.then(() => { closed = true; ready = false; rejectAll(); });
   child.on('error', () => { rejectAll(); failed?.(Object.assign(new Error('HOST_ERROR'), { code: 'HOST_ERROR' })); child.kill(); });
   function send(message) { if (!child.connected || closed) fail('DISCONNECTED'); child.send({ ...message, nonce }, error => { if (error) child.kill(); }); }
   function call(method, input = {}) {
@@ -81,4 +91,4 @@ async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
     },
   });
 }
-module.exports = { startOwnedHost, environment, workerPath };
+module.exports = { startOwnedHost, environment, workerPath, forkWorker };

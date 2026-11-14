@@ -144,6 +144,12 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .owned-agent-dialog textarea { display:block; box-sizing:border-box; width:100%; min-height:70px; }
 .owned-output { white-space:pre-wrap; overflow-wrap:anywhere; max-height:200px; overflow:auto; }
 .owned-session { overflow-wrap:anywhere; }
+.owned-session-controls { border:1px solid #e6ebee; padding:8px; font-size:12px; }
+.owned-session-controls h4 { margin:0 0 6px; }
+.owned-session-controls input { max-width:100%; box-sizing:border-box; }
+.owned-sessions { display:flex; flex-wrap:wrap; max-height:110px; overflow:auto; }
+.owned-sessions button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.owned-sessions button[aria-pressed="true"] { background:#edf3ff; border-color:#728dcc; }
 .owned-history { max-height:220px; overflow:auto; }
 .owned-history pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 .model-config-dialog label { display:block; margin:8px 0; }

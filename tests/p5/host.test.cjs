@@ -4,6 +4,13 @@ const { owner, directory, validateTree, lockAddress } = require('../../src/main/
 const { environment, startOwnedHost } = require('../../src/main/agent/owned-host.cjs');
 const { inspectEvents, createNormalizer } = require('../../src/main/agent/session-protocol.cjs');
 const dir = () => path.resolve('_work/p5/host-unit', randomUUID());
+test('a failed worker spawn releases IPC and settles termination even when close is missing', async () => {
+  const {child,exit} = require('../../src/main/agent/owned-host.cjs').forkWorker(path.join(dir(),'missing'),randomUUID(),'synthetic-validation');
+  let timer, failure;
+  try { child.on('error',e=>{failure=e.code;});await Promise.race([exit,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('spawn cleanup deadline')),3000);})]); }
+  finally { clearTimeout(timer);if(child.connected)child.disconnect();child.kill(); }
+  assert.equal(failure,'ENOENT');assert.equal(child.connected,false);
+});
 test('private ownership persists across instances and refuses relocated or corrupt manifests', () => {
   const root = dir(), a = owner(root, true); assert.deepEqual(owner(root), a);
   const relocated = dir(); fs.cpSync(root, relocated, { recursive: true }); assert.throws(() => owner(relocated), { code: 'HOST_STORAGE_CORRUPT' });

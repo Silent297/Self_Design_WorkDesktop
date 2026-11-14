@@ -4,7 +4,7 @@ const { startOwnedHost } = require('./owned-host.cjs');
 const { createRequestJournal } = require('./request-journal.cjs');
 const { createControlledConversation } = require('./controlled-conversation.cjs');
 const error = code => ({ ok: false, error: { code } });
-function createOwnedConversationService({ root, changed = () => {}, startHost = startOwnedHost, mode = 'synthetic-validation', getModelConfig }) {
+function createOwnedConversationService({ root, changed = () => {}, startHost = startOwnedHost, mode = 'synthetic-validation', getModelConfig, scopedRoot = false }) {
   root = path.resolve(root);
   let host, core, starting, closing, streamedRequest;
   let phase = 'disconnected', lastError = null;
@@ -31,7 +31,7 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
           if(mode==='real-chat'){
             modelConfig=require('./model-config.cjs').validate(getModelConfig?.());
             const {apiKey,...route}=modelConfig;
-            hostRoot=path.join(root,require('./host-storage.cjs').hash(JSON.stringify(route)));
+            if (!scopedRoot) hostRoot=path.join(root,require('./host-storage.cjs').hash(JSON.stringify(route)));
           }
           host = await startHost({ root:hostRoot, mode: input.mode, ...(modelConfig?{modelConfig}:{}) });
           if (closing) return error('SERVICE_CLOSING');

@@ -9,9 +9,11 @@ sourceFiles.push('src/main/agent/recent-messages.cjs','tests/p5/recent.test.cjs'
 sourceFiles.push('src/main/agent/close-gate.cjs','tests/p5/close.test.cjs');
 sourceFiles.push('src/main/agent/model-config.cjs','src/renderer/model-config.js','tests/p5/model-config.test.cjs');
 sourceFiles.push('src/main/agent/model-network.cjs','src/main/agent/runtime-secret.cjs','tests/p5/real-model.test.cjs');
+sourceFiles.push('src/main/agent/session-catalog.cjs','src/main/agent/session-desktop.cjs','tests/p5/session-catalog.test.cjs','tests/p5/session-desktop.test.cjs');
 sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs');
 const hashes=()=>Object.fromEntries(sourceFiles.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])),sources=hashes(),results=[];
 let app,page,host,failure;
+const waitState=async(fn,arg)=>{const deadline=Date.now()+15000;while(!await page.evaluate(fn,arg)){if(Date.now()>deadline)throw Error('async Agent state deadline');await new Promise(r=>setTimeout(r,25));}};
 (async()=>{
  const check=async(name,fn)=>{await fn();results.push({name,pass:true});};
  try{
@@ -19,7 +21,7 @@ let app,page,host,failure;
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:60000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 80\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 93\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -90,6 +92,36 @@ let app,page,host,failure;
    assert.equal(await page.locator('.owned-agent-dialog').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
    const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'owned-synthetic-ui.png'),Buffer.from(png,'base64'),{flag:'wx'});await page.locator('[data-owned="close"]').click();
   });
+  await check('owned-Session-create-switch-drafts-context-and-reconnect',async()=>{
+   await page.locator('[data-owned-open]').click();const dialog=page.locator('.owned-agent-dialog');
+   const ready=async id=>{try{await page.waitForFunction(id=>{const d=document.querySelector('.owned-agent-dialog');return d?.querySelector('.owned-status').textContent.includes(' · connected · ')&&!d.querySelector('[data-owned="send"]').disabled&&(!id||d.querySelector('.owned-session').textContent===id);},id);}catch(e){const details=await page.evaluate(async()=>{const d=document.querySelector('.owned-agent-dialog');return{status:d.querySelector('.owned-status').textContent,selected:d.querySelector('.owned-session').textContent,disabled:d.querySelector('[data-owned="send"]').disabled,state:await window.workbench.ownedAgent('status')};});fs.writeFileSync(path.join(runDir,'session-wait-'+randomUUID()+'.json'),JSON.stringify({id,details},null,2),{flag:'wx'});throw e;}};
+   await dialog.locator('[data-owned="connect"]').click();await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.data.phase==='connected'&&r.data.conversation.canSend;});
+   await ready();const first=(await page.evaluate(()=>window.workbench.ownedAgent('status'))).data.selectedSessionId;
+   const send=async text=>{const previous=(await page.evaluate(()=>window.workbench.ownedAgent('status'))).data.conversation.requestId;await page.getByLabel('验证消息',{exact:true}).fill(text);await dialog.locator('[data-owned="send"]').click();await waitState(async previous=>{const r=await window.workbench.ownedAgent('status');return r.data.conversation?.requestId!==previous&&r.data.conversation?.run==='completed'&&r.data.conversation.canSend;},previous);await ready();};
+   await send('remember: session-one');await page.getByLabel('验证消息',{exact:true}).fill('会话一草稿');
+   await page.getByLabel('新会话名称',{exact:true}).fill('会话二 <img src=x>');await dialog.locator('[data-owned="createSession"]').click();
+   await waitState(async first=>{const r=await window.workbench.ownedAgent('status');return r.data.selectedSessionId!==first&&r.data.conversation?.canSend;},first);
+   const second=(await page.evaluate(()=>window.workbench.ownedAgent('status'))).data.selectedSessionId;
+   await ready(second);
+   assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'');assert.equal(await dialog.locator('.owned-sessions img').count(),0);
+   await send('remember: session-two');await page.getByLabel('验证消息',{exact:true}).fill('会话二草稿');
+   await dialog.locator(`[data-owned-session="${first}"]`).click();await waitState(async id=>{const r=await window.workbench.ownedAgent('status');return r.data.selectedSessionId===id&&r.data.conversation?.canSend;},first);
+   await ready(first);
+   assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'会话一草稿');await send('[recall]');assert.equal(await dialog.locator('.owned-output').textContent(),'remember: session-one');
+   await dialog.locator(`[data-owned-session="${second}"]`).click();await waitState(async id=>{const r=await window.workbench.ownedAgent('status');return r.data.selectedSessionId===id&&r.data.conversation?.canSend;},second);
+   await ready(second);
+   assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'会话二草稿');
+   await dialog.locator('[data-owned="disconnect"]').click();await dialog.locator('[data-owned="connect"]').click();
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.data.phase==='connected'&&r.data.conversation.canSend;});
+   await ready();
+   await send('[recall]');assert.equal(await dialog.locator('.owned-output').textContent(),'remember: session-two');
+   await page.getByLabel('验证消息',{exact:true}).fill('[slow]'+'x'.repeat(160));await dialog.locator('[data-owned="send"]').click();await waitState(async()=>!!(await window.workbench.ownedAgent('status')).data.conversation?.canCancel);
+   assert.equal(await dialog.locator('[data-owned="createSession"]').isDisabled(),true);
+   const refused=await page.evaluate(id=>window.workbench.ownedAgent('selectSession',{sessionId:id}),first);assert.equal(refused.error.code,'SERVICE_BUSY');
+   await dialog.locator('[data-owned="cancel"]').click();await waitState(async()=>!!(await window.workbench.ownedAgent('status')).data.conversation?.canSend);
+   const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'owned-sessions-ui.png'),Buffer.from(png,'base64'),{flag:'wx'});
+   await dialog.locator('[data-owned="disconnect"]').click();await dialog.locator('[data-owned="close"]').click();
+  });
   await check('model-config-memory-only-save-clear-and-IPC-redaction',async()=>{
    await page.locator('[data-model-open]').click();await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://model.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('fake-test-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();assert.equal(await page.getByLabel('模型 API 密钥',{exact:true}).inputValue(),'');
    const r=await page.evaluate(()=>window.workbench.modelConfig('status'));assert.equal(r.data.configured,true);assert.ok(!JSON.stringify(r).includes('fake-test-secret'));assert.equal((await page.evaluate(()=>window.workbench.modelConfig('forWorker'))).ok,false);
@@ -105,6 +137,6 @@ let app,page,host,failure;
  }catch(e){failure=String(e.stack||e);if(page&&!page.isClosed())await page.screenshot({path:path.join(runDir,'failure.png')}).catch(()=>{});}
  finally{if(app)await app.close().catch(()=>{});if(host)await host.close();}
  const sourceUnchangedDuringRun=JSON.stringify(sources)===JSON.stringify(hashes());
- const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01B-4B model config, real host connect/disconnect without sending, synthetic streaming UI and read-only desktop regression; isolated profiles and fake key only; no original DSH data or external model calls'};
+ const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01B-5A owned Session creation, switching, drafts, official synthetic context and reconnect; real host connect/disconnect without sending and read-only desktop regression; no original data or external model calls'};
  fs.writeFileSync(path.join(runDir,'summary.json'),JSON.stringify(report,null,2),{flag:'wx'});console.log(JSON.stringify({pass:report.pass,evidence:path.join(runDir,'summary.json')},null,2));process.exitCode=report.pass?0:1;
 })();
