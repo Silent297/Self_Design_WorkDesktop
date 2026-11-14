@@ -1,5 +1,5 @@
 export function mountModelConfig(panel) {
-  const button=document.createElement('button');button.textContent='模型配置';button.dataset.modelOpen='';panel.querySelector('.agent-tools').append(button);
+  const button=document.createElement('button');button.textContent='模型配置';button.dataset.modelOpen='';(panel.querySelector('[data-agent-view="real"] .agent-tools')||panel.querySelector('.agent-tools')).append(button);
   const dialog=document.createElement('dialog');dialog.className='owned-agent-dialog model-config-dialog';
   dialog.innerHTML=`<form><h3>模型配置</h3><p>单独配置兼容 Chat Completions 的 HTTPS 接口。仅保留在本次进程内存，退出需重新填写；保存不会发请求。请在「模型对话」中连接并发送。修改或清除前先断开模型。</p>
     <label>API 基础地址<input name="baseURL" type="url" aria-label="模型 API 基础地址" placeholder="https://api.example.com/v1" required></label>

@@ -27,7 +27,6 @@ for (const m of registry) {
   const panel = document.createElement('section'); panel.className = `module-panel ${m.color}`; panel.dataset.module = m.id;
   panel.setAttribute('aria-label', m.name);
   panel.innerHTML = `<header class="panel-header"><h2>${icon(m.icon)}${m.name}</h2><div>${m.id === 'agent' ? `<button class="icon-button" data-action="sessions" aria-label="折叠 Session 列表" title="折叠 Session 列表">${icon('panel-left-close')}</button>` : ''}<button class="icon-button maximize" data-action="maximize" data-id="${m.id}" aria-label="放大${m.name}" title="放大${m.name}">${icon('maximize-2')}</button><button class="icon-button" data-action="close" data-id="${m.id}" aria-label="关闭${m.name}" title="关闭${m.name}">${icon('x')}</button></div></header><div class="panel-body"><div class="empty-state">${icon(m.icon)}<p>${m.status}</p></div></div>`;
-  if (m.id === 'agent') panel.querySelector('.panel-body').insertAdjacentHTML('afterbegin', '<aside class="session-sidebar"><h3>Sessions</h3><p>未连接</p></aside>');
   modules.set(m.id, panel); document.getElementById('parking').append(panel);
 }
 function persist() {

@@ -82,7 +82,8 @@ async function check(name,fn) { await fn(); results.push({name,pass:true}); }
       await click('preset','agent');
       assert.equal(await page.locator('#bottom-slot [data-module="notes"]').count(),0);
       await page.getByRole('button',{name:'折叠 Session 列表'}).click();
-      assert.equal(await page.locator('.session-sidebar').isVisible(),false);
+      assert.equal(await page.locator('.agent-view:not([hidden]) .session-sidebar').isVisible(),false);
+      await page.locator('[data-agent-mode="gateway"]').click();
       assert.ok(await page.locator('.agent-status').getByText('尚未连接 DSH',{exact:true}).isVisible());
     });
     await check('desktop-sizes-and-no-panel-overlap',async () => {
@@ -110,7 +111,7 @@ async function check(name,fn) { await fn(); results.push({name,pass:true}); }
       const saved=JSON.parse(fs.readFileSync(filename,'utf8')); assert.equal(saved.sessionsCollapsed,true);
       await app.close(); app=await launch(); const reopened=await app.firstWindow();
       await reopened.waitForSelector('#bottom-slot [data-module="agent"]');
-      assert.equal(await reopened.locator('.session-sidebar').isVisible(),false);
+      assert.equal(await reopened.locator('.agent-view:not([hidden]) .session-sidebar').isVisible(),false);
     });
     assert.deepEqual(errors,[]);
     await app.close(); app=null;
