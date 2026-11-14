@@ -3,6 +3,7 @@ const {randomUUID,createHash}=require('node:crypto'),{spawnSync}=require('node:c
 const {root,prepare}=require('../p3/runtime.cjs'),{fixture}=require('../../tests/p5/fixture.cjs');
 const runDir=path.join(root,'_work/p5',`p5-01b2-desktop-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','package.json','dist/renderer.js'];
+sourceFiles.push('src/main/agent/owned-conversation-service.cjs','tests/p5/service.test.cjs');
 sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs');
 const hashes=()=>Object.fromEntries(sourceFiles.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])),sources=hashes(),results=[];
 let app,page,host,failure;
@@ -13,7 +14,7 @@ let app,page,host,failure;
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:60000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 58\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 62\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
