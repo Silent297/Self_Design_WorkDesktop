@@ -18,6 +18,13 @@ function fixture({ timeoutMs = 1000, ...overrides } = {}) {
 }
 const send = (c, requestId = 'request-one', text = 'synthetic prompt') => c.send({ requestId, text });
 const tick = () => new Promise(resolve => setImmediate(resolve));
+test('reconnected text history never settles an uncertain request without terminal evidence', async t => {
+  const f = fixture({prompt:async()=>{throw Error('lost reply');}});t.after(()=>f.conversation.dispose());
+  await f.conversation.open('session-one');await send(f.conversation);
+  f.host.follow=async options=>{options.onFrame({type:'snapshot',sessionId:options.sessionId,cursor:4,messages:[{seq:3,role:'assistant',text:'looks complete'}]});return {close(){}};};
+  assert.equal((await f.conversation.open('session-one')).ok,true);
+  const s=f.conversation.snapshot();assert.equal(s.messages[0].text,'looks complete');assert.equal(s.run,'unknown');assert.equal(s.canSend,false);
+});
 test('no startup activity; only a main-process-selected owned session may be followed', async t => {
   const f = fixture(); t.after(() => f.conversation.dispose()); assert.deepEqual(f.calls, []); assert.equal(f.conversation.snapshot().canSend, false);
   assert.equal((await f.conversation.open('original-unowned-session')).error.code, 'INVALID_SESSION'); assert.deepEqual(f.calls, []);

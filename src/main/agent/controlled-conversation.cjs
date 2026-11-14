@@ -1,6 +1,7 @@
 // Main-process-only core. The host adapter must own its isolated runtime and
 // normalize verified DSH events. Never construct this from a pasted Gateway URL.
 const { identity, request } = require('./request-journal.cjs');
+const { recentMessages } = require('./recent-messages.cjs');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const TERMINAL = new Set(['completed', 'aborted', 'failed']);
 const CODES = new Set(['INVALID_REQUEST', 'INVALID_HOST', 'INVALID_SESSION', 'INVALID_EVIDENCE',
@@ -20,7 +21,7 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
   const hostId = host.id;
   let epoch = 0, subscription, disposed = false, dispatching = false, canceling = false, inspecting = false, cancelTransport = false;
   let state = { status: 'idle', sessionId: null, cursor: -1, run: 'idle', requestId: null,
-    admission: null, liveText: '', lastMessage: null, error: null };
+    admission: null, liveText: '', lastMessage: null, messages: [], historyTruncated: false, error: null };
   const pending = () => state.requestId && !TERMINAL.has(state.run);
   const snapshot = () => structuredClone({ ...state, canSend: !disposed && state.status === 'ready' && !pending() && !dispatching && !inspecting && !canceling && !cancelTransport && state.run !== 'conflict',
     canCancel: !disposed && state.status === 'ready' && !!pending() && !canceling && !cancelTransport && !inspecting && !['conflict', 'canceling'].includes(state.run) });
@@ -50,6 +51,10 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
       if (value?.sessionId !== state.sessionId) fail('STREAM_SESSION_MISMATCH');
       if (value.type === 'snapshot') {
         if (state.status !== 'opening' || !Number.isSafeInteger(value.cursor) || value.cursor < -1) fail('STREAM_PROTOCOL');
+        const history = recentMessages(value.messages || []);
+        if (history.messages.some(m=>m.seq > value.cursor)) fail('STREAM_PROTOCOL');
+        state.messages = history.messages; state.historyTruncated = !!value.truncated || history.truncated;
+        state.lastMessage = state.messages.at(-1) || null;
         state.cursor = value.cursor; state.status = 'ready';
       } else {
         if (state.status !== 'ready') fail('STREAM_PROTOCOL');
@@ -65,6 +70,8 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
           if (['user/message', 'assistant/message'].includes(value.kind)) {
             if (typeof value.text !== 'string' || !value.text.isWellFormed() || value.text.length > 262144) fail('STREAM_LIMIT');
             state.lastMessage = { seq: value.seq, role: value.kind === 'user/message' ? 'user' : 'assistant', text: value.text };
+            const history = recentMessages([...state.messages, state.lastMessage]);
+            state.messages = history.messages; state.historyTruncated ||= history.truncated;
             if (value.kind === 'assistant/message' && value.requestId === state.requestId) state.liveText = '';
           } else if (value.kind === 'turn/end' && value.requestId === state.requestId) {
             if (!TERMINAL.has(value.outcome)) fail('STREAM_PROTOCOL');
@@ -95,7 +102,7 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
       operation.epoch = current;
       state = { status: 'opening', sessionId, cursor: -1, run: outstanding.length ? 'unknown' : 'idle',
         requestId: outstanding.length === 1 ? outstanding[0].requestId : null, admission: outstanding[0]?.status || null,
-        liveText: '', lastMessage: null, error: null };
+        liveText: '', lastMessage: null, messages: [], historyTruncated: false, error: null };
       if (outstanding.length > 1 || outstanding[0]?.status === 'conflict') state.run = 'conflict';
       publish();
       let ready, failed;
@@ -169,7 +176,7 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
       if (pending() && state.run !== 'conflict') state.run = 'unknown'; publish();
     },
     dispose() {
-      if (disposed) return; disposed = true; epoch++; closeFollow(); state = { ...state, status: 'disposed', liveText: '', lastMessage: null }; publish();
+      if (disposed) return; disposed = true; epoch++; closeFollow(); state = { ...state, status: 'disposed', liveText: '', lastMessage: null, messages: [] }; publish();
     },
   };
 }

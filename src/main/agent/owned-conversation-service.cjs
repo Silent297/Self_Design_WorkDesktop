@@ -7,10 +7,10 @@ const error = code => ({ ok: false, error: { code } });
 function createOwnedConversationService({ root, changed = () => {}, startHost = startOwnedHost }) {
   root = path.resolve(root);
   let host, core, starting, closing, streamedRequest;
-  let phase = 'disconnected';
+  let phase = 'disconnected', lastError = null;
   const snapshot = () => {
     const state = core?.snapshot();
-    return { mode: 'synthetic-validation', phase, hostId: host?.id ?? null, sessions: host ? [...host.sessions] : [],
+    return { mode: 'synthetic-validation', phase, error: lastError, hostId: host?.id ?? null, sessions: host ? [...host.sessions] : [],
       conversation: state ? { ...state, canCancel: state.canCancel && streamedRequest === state.requestId } : null };
   };
   const publish = () => { try { changed(snapshot()); } catch {} };
@@ -24,7 +24,7 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
     connect(input) {
       if (!input || Object.keys(input).join(',') !== 'mode' || input.mode !== 'synthetic-validation') return Promise.resolve(error('INVALID_REQUEST'));
       if (starting || closing || host) return Promise.resolve(error('SERVICE_BUSY'));
-      phase = 'connecting'; publish();
+      phase = 'connecting'; lastError = null; publish();
       starting = (async () => {
         try {
           host = await startHost({ root, mode: input.mode });
@@ -34,8 +34,11 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
           const result = await core.open(host.sessions[0]);
           if (!result.ok) { await cleanup(); phase = 'disconnected'; return result; }
           phase = 'connected'; publish(); return { ok: true, data: snapshot() };
-        } catch {
-          await cleanup(); phase = 'disconnected'; publish(); return error('HOST_CONNECTION_FAILED');
+        } catch (e) {
+          await cleanup();
+          lastError = e?.code === 'HOST_RECOVERY_REQUIRED' ? 'HOST_RECOVERY_REQUIRED' : 'HOST_CONNECTION_FAILED';
+          phase = lastError === 'HOST_RECOVERY_REQUIRED' ? 'recovery-required' : 'disconnected';
+          publish(); return error(lastError);
         } finally { starting = undefined; }
       })();
       return starting;
@@ -54,7 +57,7 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
       phase = 'closing'; publish();
       closing = Promise.resolve().then(async () => {
         if (starting) await starting;
-        await cleanup(); phase = 'disconnected'; publish();
+        await cleanup(); phase = 'disconnected'; lastError = null; publish();
       }).finally(() => { closing = undefined; });
       return closing;
     },
