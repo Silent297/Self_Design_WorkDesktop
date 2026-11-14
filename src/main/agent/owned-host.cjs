@@ -15,12 +15,14 @@ function environment(root) {
     USERPROFILE: path.join(root, 'user'), HOME: path.join(root, 'user'), APPDATA: path.join(root, 'appdata'), LOCALAPPDATA: path.join(root, 'local'),
     ELECTRON_RUN_AS_NODE: '1', DSH_HOME: path.join(root, 'home'), DSH_TELEMETRY_DISABLED: '1' };
 }
-async function startOwnedHost({ root, mode, timeoutMs = 30000 }) {
-  if (process.platform !== 'win32' || mode !== 'synthetic-validation' || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) fail('INVALID_HOST');
-  root = path.resolve(root); const own = owner(root, true), rootId = directory(root);
+async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
+  if (process.platform !== 'win32' || !['synthetic-validation','real-chat'].includes(mode) || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) fail('INVALID_HOST');
+  if(mode==='real-chat')modelConfig=require('./model-config.cjs').validate(modelConfig);
+  else if(modelConfig!==undefined)fail('INVALID_HOST');
+  root = path.resolve(root); const own = owner(root, true, mode), rootId = directory(root);
   if (hash(fs.readFileSync(path.join(path.dirname(EXE), 'resources/app.asar'))) !== ARCHIVE_SHA256) fail('INSTALL_UNSUPPORTED');
   const nonce = randomUUID(), pending = new Map(), subscriptions = new Map(); let ready = false, closed = false, stopping = false;
-  const child = fork(workerPath(), [root, nonce], { execPath: EXE, execArgv: [], cwd: root, env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  const child = fork(workerPath(), [root, nonce, mode], { execPath: EXE, execArgv: [], cwd: root, env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   let exited; const exit = new Promise(resolve => { exited = resolve; });
   function rejectAll() {
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' })); } pending.clear();
@@ -30,7 +32,7 @@ async function startOwnedHost({ root, mode, timeoutMs = 30000 }) {
   child.on('error', () => { rejectAll(); failed?.(Object.assign(new Error('HOST_ERROR'), { code: 'HOST_ERROR' })); child.kill(); });
   function send(message) { if (!child.connected || closed) fail('DISCONNECTED'); child.send({ ...message, nonce }, error => { if (error) child.kill(); }); }
   function call(method, input = {}) {
-    if (!ready || stopping || closed || directory(root) !== rootId || owner(root).hostId !== own.hostId) return Promise.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' }));
+    if (!ready || stopping || closed || directory(root) !== rootId || owner(root,false,mode).hostId !== own.hostId) return Promise.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' }));
     if (pending.size >= 16) return Promise.reject(Object.assign(new Error('HOST_BUSY'), { code: 'HOST_BUSY' }));
     return new Promise((resolve, reject) => {
       const id = randomUUID(), timer = setTimeout(() => { pending.delete(id); child.kill(); reject(Object.assign(new Error('TIMEOUT'), { code: 'TIMEOUT' })); }, timeoutMs);
@@ -42,11 +44,12 @@ async function startOwnedHost({ root, mode, timeoutMs = 30000 }) {
     'HOST_SERVICES_MISSING', 'HOST_TOOLS_PRESENT', 'HOST_NETWORK_DENIED', 'HOST_CONFIGURATION_DENIED', 'INVALID_REQUEST', 'INVALID_SESSION', 'HISTORY_LIMIT',
     'STREAM_PROTOCOL', 'STREAM_GAP', 'STREAM_REQUEST_AMBIGUOUS', 'STREAM_OUTCOME_UNKNOWN', 'PERMISSION_DENIED', 'DISCONNECTED', 'HOST_ERROR']);
   const safeCode = code => allowed.has(code) ? code : 'HOST_ERROR';
-  let started, failed;
+  let started, failed, initialized=false;
   const startup = new Promise((resolve, reject) => { started = resolve; failed = reject; });
   child.on('message', message => {
     if (message?.nonce !== nonce || JSON.stringify(message).length > 600000) { child.kill(); return; }
-    if (message.type === 'ready') {
+    if(message.type==='initialize-request'){if(initialized){child.kill();return;}initialized=true;send({type:'initialize',modelConfig});modelConfig=undefined;}
+    else if (message.type === 'ready') {
       if (ready || message.hostId !== own.hostId || message.mode !== mode || JSON.stringify(message.sessions) !== JSON.stringify([own.sessionId])) { child.kill(); return; }
       ready = true; started();
     } else if (message.type === 'failed') { failed(Object.assign(new Error(safeCode(message.code)), { code: safeCode(message.code) })); child.kill(); }

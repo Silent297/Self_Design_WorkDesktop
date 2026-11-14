@@ -4,13 +4,13 @@ const { startOwnedHost } = require('./owned-host.cjs');
 const { createRequestJournal } = require('./request-journal.cjs');
 const { createControlledConversation } = require('./controlled-conversation.cjs');
 const error = code => ({ ok: false, error: { code } });
-function createOwnedConversationService({ root, changed = () => {}, startHost = startOwnedHost }) {
+function createOwnedConversationService({ root, changed = () => {}, startHost = startOwnedHost, mode = 'synthetic-validation', getModelConfig }) {
   root = path.resolve(root);
   let host, core, starting, closing, streamedRequest;
   let phase = 'disconnected', lastError = null;
   const snapshot = () => {
     const state = core?.snapshot();
-    return { mode: 'synthetic-validation', phase, error: lastError, hostId: host?.id ?? null, sessions: host ? [...host.sessions] : [],
+    return { mode, phase, error: lastError, hostId: host?.id ?? null, sessions: host ? [...host.sessions] : [],
       conversation: state ? { ...state, canCancel: state.canCancel && streamedRequest === state.requestId } : null };
   };
   const publish = () => { try { changed(snapshot()); } catch {} };
@@ -22,14 +22,20 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
   return Object.freeze({
     snapshot,
     connect(input) {
-      if (!input || Object.keys(input).join(',') !== 'mode' || input.mode !== 'synthetic-validation') return Promise.resolve(error('INVALID_REQUEST'));
+      if (!input || Object.keys(input).join(',') !== 'mode' || input.mode !== mode) return Promise.resolve(error('INVALID_REQUEST'));
       if (starting || closing || host) return Promise.resolve(error('SERVICE_BUSY'));
       phase = 'connecting'; lastError = null; publish();
       starting = (async () => {
         try {
-          host = await startHost({ root, mode: input.mode });
+          let hostRoot=root,modelConfig;
+          if(mode==='real-chat'){
+            modelConfig=require('./model-config.cjs').validate(getModelConfig?.());
+            const {apiKey,...route}=modelConfig;
+            hostRoot=path.join(root,require('./host-storage.cjs').hash(JSON.stringify(route)));
+          }
+          host = await startHost({ root:hostRoot, mode: input.mode, ...(modelConfig?{modelConfig}:{}) });
           if (closing) return error('SERVICE_CLOSING');
-          core = createControlledConversation({ host, journal: createRequestJournal(path.join(root, 'requests')),
+          core = createControlledConversation({ host, journal: createRequestJournal(path.join(hostRoot, 'requests')),
             changed(state) { if (state.liveText) streamedRequest = state.requestId; publish(); } });
           const result = await core.open(host.sessions[0]);
           if (!result.ok) { await cleanup(); phase = 'disconnected'; return result; }

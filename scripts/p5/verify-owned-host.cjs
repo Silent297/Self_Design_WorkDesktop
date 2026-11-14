@@ -8,7 +8,7 @@ const { createControlledConversation } = require('../../src/main/agent/controlle
 const root = path.resolve(__dirname, '../..'), runDir = path.join(root, '_work/p5', 'owned-host-' + Date.now() + '-' + randomUUID().slice(0, 8));
 fs.mkdirSync(runDir, { recursive: true });
 const files = ['host-worker.cjs', 'host-storage.cjs', 'owned-host.cjs', 'official-runtime.cjs', 'empty-credentials.mjs', 'session-protocol.cjs', 'controlled-conversation.cjs', 'request-journal.cjs'].map(f => 'src/main/agent/' + f).concat(['scripts/p5/verify-owned-host.cjs', 'tests/p5/host-owner-child.cjs']);
-files.push('src/main/agent/recent-messages.cjs');
+files.push(...['recent-messages.cjs','model-network.cjs','runtime-secret.cjs','model-config.cjs'].map(f=>'src/main/agent/'+f));
 const hashes = () => Object.fromEntries(files.map(f => [f, createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex')])), sources = hashes();
 const results = []; let host, conversation, failure;
 const wait = async (fn, label) => { const deadline = Date.now() + 12000; while (!fn()) { if (Date.now() > deadline) throw Error(label); await new Promise(resolve => setTimeout(resolve, 20)); } };

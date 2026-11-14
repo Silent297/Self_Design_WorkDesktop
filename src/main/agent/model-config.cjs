@@ -13,7 +13,7 @@ function validate(input) {
 // Only explicit OpenAI-compatible chat-completions routes for this first batch.
 function providerConfig(value) {
   const c=validate(value);
-  return {providers:{'workbench-model':{api:'openai-completions',baseURL:c.baseURL,apiKeyEnv:'WORKBENCH_MODEL_KEY',models:[{id:c.model,input:['text'],contextWindow:c.contextWindow,maxTokens:c.maxTokens}],transport:'sse',timeoutMs:60000,streamIdleTimeoutMs:60000}}};
+  return {providers:{'workbench-model':{api:'openai-completions',baseURL:c.baseURL,apiKeyEnv:'WORKBENCH_MODEL_KEY',models:[{id:c.model,input:['text'],contextWindow:c.contextWindow,maxTokens:c.maxTokens}],transport:'sse',timeoutMs:60000,streamIdleTimeoutMs:60000,retryPolicy:{mode:'normal',maxRetries:0}}}};
 }
 function createModelConfig() {
   let value;

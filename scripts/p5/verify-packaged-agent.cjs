@@ -23,6 +23,7 @@ let app,failure;
   });
   for(const mode of ['window-close-streaming','app-quit-streaming','window-close-starting'])await check(mode,async()=>{
    const profile=path.join(runDir,mode),env={...process.env,P3_USER_DATA:profile};delete env.ELECTRON_RUN_AS_NODE;
+   const modelConfig=require('../../src/main/agent/model-config.cjs').validate({baseURL:'https://model.invalid/v1',model:'packaged-test',apiKey:'fake-packaged-key',contextWindow:32768,maxTokens:2048});
    app=await _electron.launch({executablePath:path.join(launchDir,'SelfDesignWorkDesktop.exe'),env});
    const page=await app.firstWindow();await page.waitForFunction(()=>!document.querySelector('#app').inert);
    await page.locator('#home [data-action="preset"][data-id="agent"]').click();
@@ -34,14 +35,24 @@ let app,failure;
     await page.evaluate(()=>window.workbench.ownedAgent('send',{requestId:'packaged-stream',text:'[slow]'+'x'.repeat(240)}));
     await page.waitForFunction(async()=>!!(await window.workbench.ownedAgent('status')).data.conversation?.canCancel);
    }
+   if(mode==='window-close-streaming'){
+    const configured=await page.evaluate(c=>window.workbench.modelConfig('configure',c),modelConfig);assert.equal(configured.ok,true);
+    const connected=await page.evaluate(()=>window.workbench.realAgent('connect',{mode:'real-chat'}));assert.equal(connected.ok,true);assert.equal(connected.data.mode,'real-chat');
+   }
    let timer;const closed=new Promise((resolve,reject)=>{app.once('close',resolve);timer=setTimeout(()=>reject(Error('packaged exit deadline')),20000);});
    try{await app.evaluate(({app,BrowserWindow},mode)=>{if(mode==='app-quit-streaming')app.quit();else BrowserWindow.getAllWindows()[0].close();},mode).catch(()=>{});await closed;}finally{clearTimeout(timer);}
    app=undefined;
    const host=await startOwnedHost({root:path.join(profile,'agent-synthetic-validation'),mode:'synthetic-validation'});
    try{assert.equal((await host.diagnostics()).modelCalls,0);}finally{await host.close();}
+   if(mode==='window-close-streaming'){
+    const {apiKey,...route}=modelConfig,realRoot=path.join(profile,'agent-real-chat',hash(JSON.stringify(route)));
+    const real=await startOwnedHost({root:realRoot,mode:'real-chat',modelConfig});
+    try{assert.equal((await real.diagnostics()).modelCalls,0);}finally{await real.close();}
+    for(const f of fs.readdirSync(realRoot,{recursive:true}).map(f=>path.join(realRoot,f)).filter(f=>fs.statSync(f).isFile()))assert.equal(fs.readFileSync(f).includes(Buffer.from(apiKey)),false);
+   }
   });
  }catch(e){failure=String(e.stack||e);}
  finally{if(app)await app.close().catch(()=>{});}
- const report={pass:!failure&&JSON.stringify(sources)===JSON.stringify(hashes()),failure,results,sources,scope:'Windows unpacked ASAR app, installed DSH deterministic synthetic model; no original data, external model, installer/signing or distribution claim'};
+ const report={pass:!failure&&JSON.stringify(sources)===JSON.stringify(hashes()),failure,results,sources,scope:'Windows unpacked ASAR app, synthetic stream and simultaneous real host connection without sending; both ownership locks released on close, fake key absent from real root; no original data, external model, installer/signing or distribution claim'};
  const evidence=path.join(runDir,'summary.json');fs.writeFileSync(evidence,JSON.stringify(report,null,2),{flag:'wx'});console.log(JSON.stringify({pass:report.pass,evidence,failure}));process.exitCode=report.pass?0:1;
 })();

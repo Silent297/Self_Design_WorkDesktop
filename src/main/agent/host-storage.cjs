@@ -12,11 +12,12 @@ function directory(root, create = false) {
   if (fs.realpathSync.native(root).toLowerCase() !== root.toLowerCase()) fail('HOST_STORAGE_UNSAFE');
   const s = fs.statSync(root); return `${s.dev}:${s.ino}`;
 }
-function owner(root, create = false) {
+function owner(root, create = false, mode = 'synthetic-validation') {
+  if(!['synthetic-validation','real-chat'].includes(mode))fail('HOST_STORAGE_CORRUPT');
   root = path.resolve(root); const rootId = directory(root, create), rootKey = hash(root.toLowerCase()), file = path.join(root, 'owner.json');
   if (!fs.existsSync(file)) {
     if (!create || fs.readdirSync(root).length) fail('HOST_STORAGE_UNMANAGED');
-    const data = { version: 1, mode: 'synthetic-validation', rootId, rootKey, hostId: 'host-' + randomUUID(), sessionId: 'session-' + randomUUID() };
+    const data = { version: 1, mode, rootId, rootKey, hostId: 'host-' + randomUUID(), sessionId: 'session-' + randomUUID() };
     let fd; try { fd = fs.openSync(file, 'wx', 0o600); } catch (e) { if (e.code !== 'EEXIST') throw e; }
     if (fd !== undefined) { try { fs.writeFileSync(fd, JSON.stringify({ data, sha256: hash(JSON.stringify(data)) })); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } }
   }
@@ -35,7 +36,7 @@ function owner(root, create = false) {
   if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) fail('HOST_STORAGE_CORRUPT');
   const data = envelope.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('HOST_STORAGE_CORRUPT');
-  if (envelope.sha256 !== hash(JSON.stringify(data)) || data.version !== 1 || data.mode !== 'synthetic-validation' || data.rootId !== rootId || data.rootKey !== rootKey
+  if (envelope.sha256 !== hash(JSON.stringify(data)) || data.version !== 1 || data.mode !== mode || data.rootId !== rootId || data.rootKey !== rootKey
     || !/^host-[a-f0-9-]{36}$/.test(data.hostId) || !/^session-[a-f0-9-]{36}$/.test(data.sessionId)) fail('HOST_STORAGE_CORRUPT');
   return data;
 }

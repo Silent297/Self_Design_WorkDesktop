@@ -3,7 +3,9 @@ const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = 
 const INSTALL = 'D:\\DSHDesktop\\Official';
 const installed = (name, file = 'lib/index.js') => import(pathToFileURL(path.join(INSTALL, 'resources/app.asar/dsh/node_modules/@deepseek-ai', name, file)).href);
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-async function bootOfficial({ root, nonce, sessionId }) {
+async function bootOfficial({ root, nonce, sessionId, modelConfig, validationProbe = false }) {
+  if(modelConfig)modelConfig=require('./model-config.cjs').validate(modelConfig);
+  require('./runtime-secret.cjs').set(modelConfig?.apiKey);
   const home = path.join(root, 'home'), workspace = path.join(root, 'workspace');
   for (const dir of [home, workspace]) fs.mkdirSync(dir, { recursive: true });
   for (const file of [path.join(root, '.env'), ...['cordis.patch.yml', '.credentials.yaml', '.env'].map(name => path.join(home, name))]) {
@@ -33,6 +35,7 @@ async function bootOfficial({ root, nonce, sessionId }) {
     { id: 'fs-sandbox', config: { cwd: workspace } },
     { id: 'session-persistence-jsonl', config: { root: path.join(home, 'sessions') } });
   profile.patches.push(...patches);
+  if(modelConfig)profile.patches.push({id:'llm-pi-ai',disabled:false,config:require('./model-config.cjs').providerConfig(modelConfig)});
   const runtime = await boot.runProfile({ profile: 'owned-' + nonce, args: [], patchFiles: [],
     environment: createLaunchEnvironmentSnapshot([{ source: 'process', values: process.env }]),
     resolvedProfile: { profile, installAnchor: boot.INSTALL_ANCHOR } });
@@ -42,7 +45,7 @@ async function bootOfficial({ root, nonce, sessionId }) {
   ctx.tools.guard(() => { stats.blockedTools++; return 'Workbench denies ordinary tools'; });
   const toolsBefore = ctx.tools.schemas().map(tool => tool.name);
   if (toolsBefore.length) fail('HOST_TOOLS_PRESENT');
-  ctx.tools.register({ name: 'workbench_guard_probe', description: 'Validation-only counter, denied by the global guard',
+  if (!modelConfig || validationProbe) ctx.tools.register({ name: 'workbench_guard_probe', description: 'Validation-only counter, denied by the global guard',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: { schema: { type: 'object', properties: {} }, render: () => [] },
     async execute() { stats.toolBodies++; return {}; } });
@@ -74,7 +77,7 @@ async function bootOfficial({ root, nonce, sessionId }) {
       yield { type: 'finish', reason: { kind: 'stop' } };
     }
   }
-  ctx.llm.registerAdapter(['workbench-validation'], new ValidationAdapter());
+  if(!modelConfig)ctx.llm.registerAdapter(['workbench-validation'], new ValidationAdapter());
   const exists = await ctx.sessionPersistence.stat(sessionId);
   if (!exists) {
     const created = await controller.create({ sessionId, cwd: workspace });
@@ -91,7 +94,7 @@ async function bootOfficial({ root, nonce, sessionId }) {
     if ((lastStart && (!lastEnd || lastStart.seq > lastEnd.seq)) || lastEnd?.data.reason?.kind === 'interrupted'
       || (inbox && Object.values(inbox).some(v => Array.isArray(v) && v.length))) fail('HOST_RECOVERY_REQUIRED');
   } finally { initial[Symbol.dispose](); }
-  await controller.selectModel({ sessionId, provider: 'workbench-validation', model: 'deterministic' });
+  await controller.selectModel({ sessionId, provider: modelConfig?'workbench-model':'workbench-validation', model: modelConfig?modelConfig.model:'deterministic' });
   return { runtime, ctx, controller, stats, toolsBefore, workspace };
 }
 module.exports = { bootOfficial, installed, INSTALL };

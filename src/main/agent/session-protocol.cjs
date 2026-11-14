@@ -1,6 +1,7 @@
 const { fail } = require('./host-storage.cjs');
 const { recentMessages } = require('./recent-messages.cjs');
 const outcomes = new Set(['completed', 'aborted', 'failed']);
+const outcome = reason => reason?.kind === 'error' ? 'failed' : outcomes.has(reason?.kind) ? reason.kind : null;
 const content = data => (data?.message?.content ?? data?.content ?? []).filter(b => b?.type === 'text').map(b => typeof b.text === 'string' ? b.text : '').join('\n');
 function indexEvents(events) {
   if (!Array.isArray(events) || events.length > 100000) fail('HISTORY_LIMIT');
@@ -12,7 +13,7 @@ function indexEvents(events) {
       if (!requests.has(requestId)) requests.set(requestId, []); requests.get(requestId).push({ seq: event.seq, turn: current }); turn?.requests.add(requestId);
     }
     if (event.type === 'turn/end') {
-      const turn = turns.get(event.data.turn); if (turn) { turn.end = event.seq; turn.outcome = outcomes.has(event.data.reason?.kind) ? event.data.reason.kind : null; }
+      const turn = turns.get(event.data.turn); if (turn) { turn.end = event.seq; turn.outcome = outcome(event.data.reason); }
     }
   }
   return { turns, requests };
@@ -52,7 +53,7 @@ function createNormalizer(sessionId, emit) {
       if (e.type === 'user/message' || e.type === 'assistant/message') frame.text = content(e.data);
       if (e.type === 'user/message' && e.data.source?.kind !== 'user') { frame.kind = 'context/message'; delete frame.text; }
       if (e.type === 'turn/end') {
-        if (!outcomes.has(e.data.reason?.kind)) fail('STREAM_OUTCOME_UNKNOWN'); frame.outcome = e.data.reason.kind;
+        frame.outcome = outcome(e.data.reason); if (!frame.outcome) fail('STREAM_OUTCOME_UNKNOWN');
       }
       emit(frame);
       if (e.type === 'turn/end') { turnRequests.delete(e.data.turn); if (currentTurn === e.data.turn) currentRequest = undefined; }

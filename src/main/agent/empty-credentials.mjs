@@ -1,6 +1,8 @@
 // Only the isolated browser-session record is supported; no files or environment secrets.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+const secrets=createRequire(import.meta.url)('./runtime-secret.cjs');
 const { CredentialProvider } = await import(pathToFileURL(path.join('D:/DSHDesktop/Official/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-credentials/lib/index.js')).href);
 export default class EmptyCredentials extends CredentialProvider {
   #record;
@@ -9,7 +11,7 @@ export default class EmptyCredentials extends CredentialProvider {
     super(ctx);
     for (const key of ['resolve', 'describe', 'set', 'unset', 'readRecord', 'describeRecord', 'listRecords', 'modifyRecord', 'deleteRecord']) this[key] = this[key].bind(this);
   }
-  async resolve() { return undefined; }
+  async resolve(ref) { return secrets.resolve(ref); }
   async describe() { return { configured: false, writable: false }; }
   async set() { throw Error('Credential writes denied'); }
   async unset() { throw Error('Credential writes denied'); }

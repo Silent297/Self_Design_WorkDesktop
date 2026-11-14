@@ -8,6 +8,7 @@ sourceFiles.push('src/main/agent/owned-desktop.cjs','src/renderer/owned-agent.js
 sourceFiles.push('src/main/agent/recent-messages.cjs','tests/p5/recent.test.cjs');
 sourceFiles.push('src/main/agent/close-gate.cjs','tests/p5/close.test.cjs');
 sourceFiles.push('src/main/agent/model-config.cjs','src/renderer/model-config.js','tests/p5/model-config.test.cjs');
+sourceFiles.push('src/main/agent/model-network.cjs','src/main/agent/runtime-secret.cjs','tests/p5/real-model.test.cjs');
 sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs');
 const hashes=()=>Object.fromEntries(sourceFiles.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])),sources=hashes(),results=[];
 let app,page,host,failure;
@@ -18,7 +19,7 @@ let app,page,host,failure;
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:60000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 76\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 80\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -92,13 +93,18 @@ let app,page,host,failure;
   await check('model-config-memory-only-save-clear-and-IPC-redaction',async()=>{
    await page.locator('[data-model-open]').click();await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://model.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('fake-test-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();assert.equal(await page.getByLabel('模型 API 密钥',{exact:true}).inputValue(),'');
    const r=await page.evaluate(()=>window.workbench.modelConfig('status'));assert.equal(r.data.configured,true);assert.ok(!JSON.stringify(r).includes('fake-test-secret'));assert.equal((await page.evaluate(()=>window.workbench.modelConfig('forWorker'))).ok,false);
+   await page.locator('[data-model-close]').click();await page.locator('[data-real-open]').click();
+   const realDialog=page.locator('.real-agent-dialog');await realDialog.locator('[data-owned="connect"]').click();await realDialog.locator('.owned-status').filter({hasText:'connected'}).waitFor();
+   const mode=await page.evaluate(()=>window.workbench.realAgent('status'));assert.equal(mode.data.mode,'real-chat');assert.ok(!JSON.stringify(mode).includes('fake-test-secret'));assert.equal((await page.evaluate(()=>window.workbench.modelConfig('clear'))).error.code,'SERVICE_BUSY');
+   await realDialog.locator('[data-owned="disconnect"]').click();await realDialog.locator('.owned-status').filter({hasText:'disconnected'}).waitFor();await realDialog.locator('[data-owned="close"]').click();await page.locator('[data-model-open]').click();
    await page.locator('[data-model-clear]').click();await page.locator('.model-config-status').filter({hasText:'尚未配置'}).waitFor();await page.locator('[data-model-close]').click();
    const denied=await app.evaluate(({ipcMain,BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return ipcMain._invokeHandlers.get('model-config:call')({sender:w.webContents,senderFrame:{url:w.webContents.getURL()}},'status');});assert.equal(denied.error.code,'PERMISSION_DENIED');
+   const realDenied=await app.evaluate(({ipcMain,BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return ipcMain._invokeHandlers.get('real-agent:call')({sender:w.webContents,senderFrame:{url:w.webContents.getURL()}},'status');});assert.equal(realDenied.error.code,'PERMISSION_DENIED');
   });
   await check('only-cold-safe-methods-and-no-renderer-error',async()=>{assert.ok(host.requests.every(x=>['session/list','session/projections','session/page'].includes(x.method)));assert.deepEqual(errors,[]);});
  }catch(e){failure=String(e.stack||e);if(page&&!page.isClosed())await page.screenshot({path:path.join(runDir,'failure.png')}).catch(()=>{});}
  finally{if(app)await app.close().catch(()=>{});if(host)await host.close();}
  const sourceUnchangedDuringRun=JSON.stringify(sources)===JSON.stringify(hashes());
- const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01B-3B owned synthetic UI/IPC and official deterministic model, plus external read-only desktop regression; no original DSH sessions/credentials or external model calls; packaging and production model chat pending'};
+ const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01B-4B model config, real host connect/disconnect without sending, synthetic streaming UI and read-only desktop regression; isolated profiles and fake key only; no original DSH data or external model calls'};
  fs.writeFileSync(path.join(runDir,'summary.json'),JSON.stringify(report,null,2),{flag:'wx'});console.log(JSON.stringify({pass:report.pass,evidence:path.join(runDir,'summary.json')},null,2));process.exitCode=report.pass?0:1;
 })();

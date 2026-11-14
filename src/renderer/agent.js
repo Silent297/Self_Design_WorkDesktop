@@ -46,5 +46,6 @@ export function mountAgent(panel) {
   window.workbench?.onAgentChanged(next => render(next));
   if (window.workbench?.agent) void call('status'); else render();
   mountOwnedAgent(panel);
+  mountOwnedAgent(panel,{real:true});
   mountModelConfig(panel);
 }

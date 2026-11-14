@@ -2,6 +2,7 @@ const { createOwnedConversationService } = require('./owned-conversation-service
 function createOwnedDesktop(options) {
   const service = createOwnedConversationService(options);
   return {
+    snapshot:()=>service.snapshot(),
     close: () => service.close(),
     async call(method, input = {}) {
       let result;

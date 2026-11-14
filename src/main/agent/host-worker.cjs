@@ -4,6 +4,7 @@ const { bootOfficial } = require('./official-runtime.cjs');
 const { createNormalizer, inspectEvents } = require('./session-protocol.cjs');
 const { request } = require('./request-journal.cjs');
 const root = process.argv[2], nonce = process.argv[3];
+const mode=process.argv[4]||'synthetic-validation';
 if (!process.send || !root || !/^[a-f0-9-]{36}$/.test(nonce || '')) process.exit(1);
 // Runtime log output is deliberately not forwarded to the parent or a file.
 process.stdout.write = process.stderr.write = (_chunk, encoding, callback) => { if (typeof encoding === 'function') encoding(); else callback?.(); return true; };
@@ -13,7 +14,8 @@ const codes = new Set(['HOST_BUSY', 'HOST_LOCKED', 'HOST_RECOVERY_REQUIRED', 'HO
   'STREAM_PROTOCOL', 'STREAM_GAP', 'STREAM_REQUEST_AMBIGUOUS', 'STREAM_OUTCOME_UNKNOWN', 'PERMISSION_DENIED', 'DISCONNECTED']);
 const code = e => codes.has(e?.code) ? e.code : 'HOST_ERROR';
 let owned, runtime, lock, stopping = false, admitting = false, busyRequest, stats = {}, streams = new Map();
-function valid() { if (stopping || owner(root).hostId !== owned.hostId) fail('DISCONNECTED'); }
+let initialize;const initialized=new Promise(resolve=>{initialize=resolve;});
+function valid() { if (stopping || owner(root,false,mode).hostId !== owned.hostId) fail('DISCONNECTED'); }
 async function events() {
   valid(); const agent = runtime.ctx.agents.get(owned.sessionId); if (agent) await runtime.ctx.sessions.flush(agent.session);
   const observation = await runtime.ctx.sessionQuery.observeSession(owned.sessionId);
@@ -32,12 +34,13 @@ async function stop() {
 process.on('disconnect', () => { void stop(); });
 process.on('message', async message => {
   if (message?.nonce !== nonce) return;
+  if(message.type==='initialize'&&initialize){const resolve=initialize;initialize=null;resolve(message.modelConfig);return;}
   if (message.type === 'stop') { void stop(); return; }
   const { id, method, input = {} } = message;
   try {
     if (message.type !== 'call' || !/^[a-f0-9-]{36}$/.test(id || '') || JSON.stringify(input).length > 65536) fail('INVALID_REQUEST');
     valid(); let value;
-    if (method === 'diagnostics') value = { ...stats, busy: !!busyRequest, mode: 'synthetic-validation', toolsBefore: runtime.toolsBefore };
+    if (method === 'diagnostics') value = { ...stats, busy: !!busyRequest, mode, toolsBefore: runtime.toolsBefore };
     else {
       if (input.sessionId !== owned.sessionId) fail('INVALID_SESSION');
       if (method === 'follow') {
@@ -73,20 +76,22 @@ process.on('message', async message => {
   } catch (e) { send({ type: 'reply', id, ok: false, code: code(e) }); }
 });
 (async () => {
-  owned = owner(root);
+  owned = owner(root,false,mode);
   lock = net.createServer(socket => socket.destroy());
   await new Promise((resolve, reject) => {
     lock.once('error', e => reject(Object.assign(new Error('HOST_LOCKED'), { code: e.code === 'EADDRINUSE' ? 'HOST_LOCKED' : 'HOST_ERROR' })));
     lock.listen(lockAddress(root), resolve);
   });
   validateTree(root);
-  // This Host needs no HTTP server and no external network. The named pipe above
-  // is an OS lifetime lock only; commands use the inherited private IPC channel.
-  net.Server.prototype.listen = function() { fail('HOST_NETWORK_DENIED'); };
-  net.Socket.prototype.connect = function() { fail('HOST_NETWORK_DENIED'); };
-  globalThis.fetch = async () => fail('HOST_NETWORK_DENIED');
+  // The named pipe is an OS lifetime lock only; commands use inherited private
+  // IPC. Real chat permits only the configured Chat Completions destination.
+  send({type:'initialize-request'});
+  let modelConfig=await initialized;
+  if(mode==='real-chat')modelConfig=require('./model-config.cjs').validate(modelConfig);
+  const network=require('./model-network.cjs').installModelNetwork(mode==='real-chat'?modelConfig.baseURL:null);
   for (const name of ['home', 'workspace', 'tmp', 'user', 'appdata', 'local']) directory(path.join(root, name), true);
-  runtime = await bootOfficial({ root, nonce, sessionId: owned.sessionId }); stats = runtime.stats;
+  runtime = await bootOfficial({ root, nonce, sessionId: owned.sessionId, modelConfig }); modelConfig=undefined; stats = runtime.stats;
+  if(mode==='real-chat')Object.defineProperty(stats,'modelCalls',{get:()=>network.requests});
   runtime.ctx.on('session/event', (session, event) => { if (session.id === owned.sessionId && event.type === 'turn/end') busyRequest = undefined; }, { global: true });
-  send({ type: 'ready', hostId: owned.hostId, sessions: [owned.sessionId], mode: 'synthetic-validation' });
+  send({ type: 'ready', hostId: owned.hostId, sessions: [owned.sessionId], mode });
 })().catch(e => { send({ type: 'failed', code: code(e) }); process.exitCode = 1; setTimeout(() => process.exit(1), 20); });
