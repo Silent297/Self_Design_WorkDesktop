@@ -102,6 +102,13 @@ function createWindow() {
   const agent=require('./agent/desktop-agent.cjs').createDesktopAgent({changed:data=>{if(!win.isDestroyed())win.webContents.send('agent:changed',data);}});
   const ownedAgent=require('./agent/owned-desktop.cjs').createOwnedDesktop({root:path.join(app.getPath('userData'),'agent-synthetic-validation'),changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
   const closeGate=require('./agent/close-gate.cjs').createCloseGate({close:()=>ownedAgent.close(),finished:()=>{if(!win.isDestroyed())win.destroy();},failed:()=>{if(!win.isDestroyed())dialog.showMessageBoxSync(win,{type:'error',message:'会话宿主未能关闭，窗口已保留。请重试关闭并保留当前记录。'});}});
+  const modelConfig=require('./agent/model-config.cjs').createModelConfig();
+  ipcMain.handle('model-config:call',(event,method,input)=>{
+    if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED'}};
+    if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING'}};
+    return modelConfig.call(method,input);
+  });
+  win.on('closed',()=>modelConfig.call('clear'));
   ipcMain.handle('owned-agent:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED'}};
     if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING'}};

@@ -7,6 +7,7 @@ sourceFiles.push('src/main/agent/owned-conversation-service.cjs','tests/p5/servi
 sourceFiles.push('src/main/agent/owned-desktop.cjs','src/renderer/owned-agent.js','tests/p5/owned-desktop.test.cjs');
 sourceFiles.push('src/main/agent/recent-messages.cjs','tests/p5/recent.test.cjs');
 sourceFiles.push('src/main/agent/close-gate.cjs','tests/p5/close.test.cjs');
+sourceFiles.push('src/main/agent/model-config.cjs','src/renderer/model-config.js','tests/p5/model-config.test.cjs');
 sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs');
 const hashes=()=>Object.fromEntries(sourceFiles.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])),sources=hashes(),results=[];
 let app,page,host,failure;
@@ -17,7 +18,7 @@ let app,page,host,failure;
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:60000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 72\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 76\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -87,6 +88,12 @@ let app,page,host,failure;
    await page.locator('[data-owned="disconnect"]').click();await page.locator('.owned-status').filter({hasText:'disconnected'}).waitFor();assert.equal(await page.locator('[data-owned="send"]').isDisabled(),true);
    assert.equal(await page.locator('.owned-agent-dialog').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
    const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'owned-synthetic-ui.png'),Buffer.from(png,'base64'),{flag:'wx'});await page.locator('[data-owned="close"]').click();
+  });
+  await check('model-config-memory-only-save-clear-and-IPC-redaction',async()=>{
+   await page.locator('[data-model-open]').click();await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://model.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('fake-test-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();assert.equal(await page.getByLabel('模型 API 密钥',{exact:true}).inputValue(),'');
+   const r=await page.evaluate(()=>window.workbench.modelConfig('status'));assert.equal(r.data.configured,true);assert.ok(!JSON.stringify(r).includes('fake-test-secret'));assert.equal((await page.evaluate(()=>window.workbench.modelConfig('forWorker'))).ok,false);
+   await page.locator('[data-model-clear]').click();await page.locator('.model-config-status').filter({hasText:'尚未配置'}).waitFor();await page.locator('[data-model-close]').click();
+   const denied=await app.evaluate(({ipcMain,BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return ipcMain._invokeHandlers.get('model-config:call')({sender:w.webContents,senderFrame:{url:w.webContents.getURL()}},'status');});assert.equal(denied.error.code,'PERMISSION_DENIED');
   });
   await check('only-cold-safe-methods-and-no-renderer-error',async()=>{assert.ok(host.requests.every(x=>['session/list','session/projections','session/page'].includes(x.method)));assert.deepEqual(errors,[]);});
  }catch(e){failure=String(e.stack||e);if(page&&!page.isClosed())await page.screenshot({path:path.join(runDir,'failure.png')}).catch(()=>{});}

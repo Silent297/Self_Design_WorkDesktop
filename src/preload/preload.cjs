@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('workbench', {
   notes: (method,input) => ipcRenderer.invoke('notes:call',method,input),
   agent: (method,input) => ipcRenderer.invoke('agent:call',method,input),
   ownedAgent: (method,input) => ipcRenderer.invoke('owned-agent:call',method,input),
+  modelConfig: (method,input) => ipcRenderer.invoke('model-config:call',method,input),
   onOwnedAgentChanged: listener => {
     const handler = (_event,payload) => listener(payload);
     ipcRenderer.on('owned-agent:changed',handler);

@@ -146,6 +146,8 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .owned-session { overflow-wrap:anywhere; }
 .owned-history { max-height:220px; overflow:auto; }
 .owned-history pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.model-config-dialog label { display:block; margin:8px 0; }
+.model-config-dialog input { display:block; width:100%; box-sizing:border-box; }
 .divider { touch-action: none; position: relative; } .divider:hover, .divider.dragging { background: #b9d8ce; } .vertical { cursor: col-resize; } .horizontal { cursor: row-resize; }
 .smoke-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; } .smoke-layout>section { padding: 16px; background: white; min-width: 0; }
 @media(max-width:760px) {
