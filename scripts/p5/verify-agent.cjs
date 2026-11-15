@@ -10,10 +10,12 @@ sourceFiles.push('src/main/agent/close-gate.cjs','tests/p5/close.test.cjs');
 sourceFiles.push('src/main/agent/model-config.cjs','tests/p5/model-config.test.cjs');
 sourceFiles.push('src/main/agent/model-network.cjs','src/main/agent/runtime-secret.cjs','tests/p5/real-model.test.cjs');
 sourceFiles.push('src/main/agent/session-catalog.cjs','src/main/agent/session-desktop.cjs','tests/p5/session-catalog.test.cjs','tests/p5/session-desktop.test.cjs');
-sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs');
+sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs','history-window.cjs','recovery-summary.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs','tests/p5/history.test.cjs','tests/p5/recovery.test.cjs');
+sourceFiles.push('scripts/p5/pending-inbox-child.cjs');
 const hashes=()=>Object.fromEntries(sourceFiles.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])),sources=hashes(),results=[];
 let app,page,host,failure;
 const waitState=async(fn,arg)=>{const deadline=Date.now()+15000;while(!await page.evaluate(fn,arg)){if(Date.now()>deadline)throw Error('async Agent state deadline');await new Promise(r=>setTimeout(r,25));}};
+const waitStateLong=async(fn,arg,ms=45000)=>{const deadline=Date.now()+ms;while(!await page.evaluate(fn,arg)){if(Date.now()>deadline)throw Error('async Agent state long deadline');await new Promise(r=>setTimeout(r,25));}};
 const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m.setDate(d.getDate()-weekday);const iso=x=>[x.getFullYear(),String(x.getMonth()+1).padStart(2,'0'),String(x.getDate()).padStart(2,'0')].join('-');return{today:iso(d),monday:iso(m)};};
 (async()=>{
  const check=async(name,fn)=>{await fn();results.push({name,pass:true});console.log('PASS '+name);};
@@ -22,7 +24,7 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:60000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 93\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 124\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -138,10 +140,50 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'owned-sessions-ui.png'),Buffer.from(png,'base64'),{flag:'wx'});
    await synthetic.locator('[data-owned="disconnect"]').click();await synthetic.locator('.owned-status').filter({hasText:'disconnected'}).waitFor();
   });
+  await check('owned-history-UI-loads-bounded-older-pages-and-keeps-draft-and-scroll',async()=>{
+   await selectMode('synthetic');
+   if((await ownedStatus()).data.phase!=='connected')await connectOwned();
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.data.conversation?.canSend;});
+   for(let i=0;i<55;i++){
+    const text=i===0?'H'.repeat(9000):`history-${i}`;
+    const result=await page.evaluate(async({requestId,text})=>window.workbench.ownedAgent('send',{requestId,text}),{requestId:randomUUID(),text});
+    assert.equal(result.ok,true,JSON.stringify(result.error));
+    try{await waitStateLong(async()=>{const r=await window.workbench.ownedAgent('status');return r.data.conversation?.run==='completed'&&r.data.conversation?.canSend;});}
+    catch(e){const state=await ownedStatus();fs.writeFileSync(path.join(runDir,'history-send-timeout.json'),JSON.stringify({i,state},null,2),{flag:'wx'});throw Error(`history send ${i} did not settle`);}
+   }
+   await page.getByLabel('验证消息',{exact:true}).fill('历史分页草稿');
+   await synthetic.locator('[data-owned="disconnect"]').click();await synthetic.locator('.owned-status').filter({hasText:' · disconnected · '}).waitFor();
+   await synthetic.locator('[data-owned="connect"]').click();
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.data.phase==='connected'&&r.data.conversation?.canLoadEarlier;});
+   assert.equal(await synthetic.locator('.owned-history article').count(),50);
+   const before=await synthetic.locator('.owned-history').evaluate(n=>({top:n.scrollTop,height:n.scrollHeight}));
+   await synthetic.locator('[data-owned="loadEarlier"]').click();
+   await page.waitForFunction(()=>document.querySelectorAll('[data-agent-view="synthetic"] .owned-history article').length>50);
+   assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'历史分页草稿');
+   const after=await synthetic.locator('.owned-history').evaluate(n=>({top:n.scrollTop,height:n.scrollHeight}));
+   assert.ok(after.top>before.top,JSON.stringify({before,after}));
+   let loads=1;
+   while((await ownedStatus()).data.conversation?.canLoadEarlier&&loads<10){
+    const count=await synthetic.locator('.owned-history article').count();
+    await synthetic.locator('[data-owned="loadEarlier"]').click();
+    await page.waitForFunction(n=>document.querySelectorAll('[data-agent-view="synthetic"] .owned-history article').length>n,count);
+    assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'历史分页草稿');loads++;
+   }
+   const state=(await ownedStatus()).data.conversation;assert.ok(state.messages.length>100);assert.equal(state.historyHasMore,false);
+   const seqs=await synthetic.locator('.owned-history article').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.seq)));
+   assert.equal(new Set(seqs).size,seqs.length);assert.deepEqual(seqs,[...seqs].sort((a,b)=>a-b));
+   assert.ok(await synthetic.locator('.owned-history-status').textContent().then(t=>t.includes('超长消息已截取')));
+   assert.ok(await synthetic.locator('.owned-history article[data-truncated] small').first().textContent().then(t=>/原记录 \d+ 字符；显示开头 \d+ 字符与末尾 \d+ 字符。/.test(t)));
+   assert.equal(await synthetic.locator('[data-owned="loadEarlier"]').isVisible(),false);
+   const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'owned-history-ui.png'),Buffer.from(png,'base64'),{flag:'wx'});
+   await synthetic.locator('[data-owned="disconnect"]').click();await synthetic.locator('.owned-status').filter({hasText:' · disconnected · '}).waitFor();
+  });
   await check('model-config-memory-only-save-clear-and-real-mode-IPC-boundary',async()=>{
    await selectMode('real');await page.locator('[data-model-open]').click();await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://model.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('fake-test-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();assert.equal(await page.getByLabel('模型 API 密钥',{exact:true}).inputValue(),'');
    const r=await page.evaluate(()=>window.workbench.modelConfig('status'));assert.equal(r.data.configured,true);assert.ok(!JSON.stringify(r).includes('fake-test-secret'));assert.equal((await page.evaluate(()=>window.workbench.modelConfig('forWorker'))).ok,false);
    await page.locator('[data-model-close]').click();
+   try{await page.waitForFunction(()=>!document.querySelector('dialog[open]'),null,{timeout:3000});}
+   catch(e){const open=await page.locator('dialog[open]').evaluateAll(nodes=>nodes.map(n=>({className:n.className,html:n.outerHTML.slice(0,300)})));fs.writeFileSync(path.join(runDir,'open-dialog.json'),JSON.stringify(open,null,2),{flag:'wx'});throw e;}
    assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);
    assert.ok((await real.locator('.owned-session-hint').textContent()).includes('不会恢复或续聊原 DSH 会话'));
    await page.getByLabel('模型消息',{exact:true}).fill('未连接模型草稿');
@@ -195,7 +237,7 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    await selectMode('real');const configOpen=real.locator('[data-model-open]');await configOpen.scrollIntoViewIfNeeded();assert.equal(await configOpen.isVisible(),true);const configBox=await configOpen.boundingBox();assert.ok(configBox.y>=panel.y-1&&configBox.y+configBox.height<=panel.y+panel.height+1,JSON.stringify({configBox,panel}));
    await configOpen.click();await page.locator('dialog[open]').waitFor();assert.equal(await page.locator('.model-config-dialog').count(),1);
    await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://narrow.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('narrow-test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('narrow-fake-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();
-   await page.locator('[data-model-close]').click();assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);await selectMode('synthetic');
+   await page.locator('[data-model-close]').click();await page.waitForFunction(()=>!document.querySelector('dialog[open]'),null,{timeout:3000});assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);await selectMode('synthetic');
    await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setMinimumSize(320,400);w.setContentSize(390,800);w.webContents.setZoomFactor(1);});await page.waitForTimeout(250);
    await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();await page.waitForTimeout(200);
    const mobilePanel=await page.locator('[data-module="agent"]').boundingBox();assert.ok(mobilePanel.height>=290&&mobilePanel.height<=310,JSON.stringify(mobilePanel));

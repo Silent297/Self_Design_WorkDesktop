@@ -58,6 +58,26 @@ test('accepted receipt survives a caller crash, without resending the prompt', a
   await assert.rejects(f.journal.submit(request(), async () => ({ accepted: true })));
   assert.equal((await createRequestJournal(f.root).submit(request(), () => assert.fail('no retry'))).status, 'accepted');
 });
+test('manual abandonment keeps unknown evidence, releases only the send barrier and forbids the old ID', async () => {
+  const f = fixture(); await f.journal.submit(request(), async () => ({}));
+  const abandoned = f.journal.abandon(request());
+  assert.equal(abandoned.status, 'abandoned'); assert.equal(abandoned.outcome, null); assert.equal(abandoned.accepted, false);
+  assert.deepEqual(f.journal.unsettled('host-fixture', 'session-fixture'), []);
+  assert.equal(f.journal.lookup(request()).status, 'abandoned');
+  await assert.rejects(f.journal.submit(request(), () => assert.fail('abandoned ID must never dispatch')), { code: 'REQUEST_ABANDONED' });
+  let calls = 0; assert.equal((await f.journal.submit(request({ requestId: 'request-new' }), async () => { calls++; return { accepted: true }; })).status, 'accepted'); assert.equal(calls, 1);
+  assert.equal(createRequestJournal(f.root).abandon(request()).status, 'abandoned');
+});
+test('abandon is mutually exclusive with an inflight dispatch and never replays it', async () => {
+  const f = fixture(); let release, dispatches = 0;
+  const pending = f.journal.submit(request(), () => { dispatches++; return new Promise(resolve => { release = resolve; }); });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.throws(() => f.journal.abandon(request()), { code: 'REQUEST_BUSY' });
+  release({ accepted: true }); assert.equal((await pending).status, 'accepted');
+  assert.equal(f.journal.abandon(request()).status, 'abandoned'); assert.equal(dispatches, 1);
+  await assert.rejects(f.journal.submit(request(), () => { dispatches++; return { accepted: true }; }), { code: 'REQUEST_ABANDONED' });
+  assert.equal(dispatches, 1);
+});
 test('reconciliation is explicit, monotonic, detects duplicates, and never dispatches', async () => {
   const f = fixture(); await f.journal.submit(request(), async () => ({}));
   assert.equal((await f.journal.reconcile(request(), async () => ({ occurrences: 0, completed: false }))).status, 'unknown');

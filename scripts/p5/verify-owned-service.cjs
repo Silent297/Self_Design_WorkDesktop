@@ -3,7 +3,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { createOwnedConversationService } = require('../../src/main/agent/owned-conversation-service.cjs');
 const runDir = path.resolve('_work/p5/owned-service-' + Date.now() + '-' + randomUUID().slice(0, 8));
 fs.mkdirSync(runDir, { recursive: true });
-const files = ['owned-conversation-service.cjs', 'owned-host.cjs', 'host-worker.cjs', 'host-storage.cjs', 'official-runtime.cjs', 'empty-credentials.mjs', 'session-protocol.cjs', 'controlled-conversation.cjs', 'request-journal.cjs'].map(f => 'src/main/agent/' + f).concat(['scripts/p5/verify-owned-service.cjs']);
+const files = ['owned-conversation-service.cjs', 'owned-host.cjs', 'host-worker.cjs', 'host-storage.cjs', 'official-runtime.cjs', 'recovery-summary.cjs', 'empty-credentials.mjs', 'session-protocol.cjs', 'history-window.cjs', 'controlled-conversation.cjs', 'request-journal.cjs'].map(f => 'src/main/agent/' + f).concat(['scripts/p5/verify-owned-service.cjs']);
 const hashes = () => Object.fromEntries(files.map(f => [f, createHash('sha256').update(fs.readFileSync(f)).digest('hex')]));
 const sources = hashes(), results = [], service = createOwnedConversationService({ root: path.join(runDir, 'owned') });
 const wait = async fn => { const end = Date.now() + 12000; while (!fn()) { if (Date.now() > end) throw Error('deadline'); await new Promise(r => setTimeout(r, 20)); } };

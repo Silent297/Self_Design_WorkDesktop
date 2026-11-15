@@ -1,6 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const fs = require('node:fs');
-const path = require('node:path');
+const path = require('node:path'), { randomUUID } = require('node:crypto');
 const { runSqliteSmoke } = require('./sqlite-smoke.cjs');
 const { createPreferences } = require('./layout-preferences.cjs');
 const { pathToFileURL } = require('node:url');
@@ -104,10 +104,62 @@ function createWindow() {
   const closeGate=require('./agent/close-gate.cjs').createCloseGate({close:()=>Promise.all([ownedAgent.close(),realAgent.close()]),finished:()=>{if(!win.isDestroyed())win.destroy();},failed:()=>{if(!win.isDestroyed())dialog.showMessageBoxSync(win,{type:'error',message:'会话宿主未能关闭，窗口已保留。请重试关闭并保留当前记录。'});}});
   const modelConfig=require('./agent/model-config.cjs').createModelConfig();
   const realAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-real-chat'),mode:'real-chat',getModelConfig:()=>modelConfig.forWorker(),changed:data=>{if(!win.isDestroyed())win.webContents.send('real-agent:changed',data);}});
+  const sameRecoveryBoundary=(a,b)=>!!a&&!!b&&['hostId','sessionId','mode','scope','digest','revision','eventState','journalDigest'].every(key=>a[key]===b[key]);
+  const recoveryGrants=new Map();
+  const pruneGrants=()=>{for(const [nonce,grant] of recoveryGrants)if(grant.expires<=Date.now())recoveryGrants.delete(nonce);};
+  const issueGrant=(kind,agent,context)=>{pruneGrants();const nonce=randomUUID();recoveryGrants.set(nonce,{kind,agent,context,expires:Date.now()+60000});return nonce;};
+  const takeGrant=(kind,agent,nonce,context)=>{pruneGrants();const grant=recoveryGrants.get(nonce);if(!grant||grant.kind!==kind||grant.agent!==agent||JSON.stringify(grant.context)!==JSON.stringify(context))return false;recoveryGrants.delete(nonce);return true;};
+  const recoveryCall=async(agent,method,input)=>{
+    if(method==='inspectRecovery')return agent.call('inspectRecovery',{});
+    if(method==='repairRecovery'){
+      if(input&&Object.keys(input).length)return {ok:false,error:{code:'INVALID_REQUEST'}};
+      const first=await agent.call('inspectRecovery',{});
+      if(!first.ok)return first;
+      const summary=first.recovery;
+      if(!summary?.context)return {ok:false,error:{code:'RECOVERY_FAILED'},data:agent.snapshot()};
+      if(summary.pendingInbox>0)return {ok:false,error:{code:'RECOVERY_PENDING'},data:agent.snapshot()};
+      const state=agent.snapshot();
+      const choice=dialog.showMessageBoxSync(win,{type:'warning',noLink:true,defaultId:0,cancelId:0,
+        buttons:['取消','确认修复并继续'],title:'恢复中断会话',
+        message:'只修复这个已中断会话的尾部，并用官方 AgentLoop 补齐关闭记录；不会重发旧消息或自动开始新轮次。',
+        detail:`会话：${state.selectedSessionId || '未知'}\n范围：${state.mode} / 已拥有的合成或所选模型会话\n原始事件：${summary.eventCount}；未闭合：${summary.unclosed?'是':'否'}；已闭合 interrupted：${summary.interruptedTurns}\n待处理队列：${summary.pendingInbox}；未知请求：${summary.pendingJournal.length}\n修复后仍需另行确认是否放弃未知请求；不会把它写成完成。`});
+      if(choice!==1)return {ok:false,error:{code:'RECOVERY_CANCELLED'},data:agent.snapshot()};
+      const second=await agent.call('inspectRecovery',{});
+      if(!second.ok)return second;
+      const current=second.recovery;
+      if(!current?.context || !sameRecoveryBoundary(summary.context,current.context))return {ok:false,error:{code:'RECOVERY_CHANGED'},data:agent.snapshot()};
+      const nonce=issueGrant('repair',agent,current.context);if(!takeGrant('repair',agent,nonce,current.context))return {ok:false,error:{code:'RECOVERY_CHANGED'},data:agent.snapshot()};return agent.call('repairRecovery',{confirmation:{nonce,context:current.context}});
+    }
+    if(method==='abandon'){
+      const firstInspect=await agent.call('inspectCurrentRecovery',{});
+      if(!firstInspect.ok)return firstInspect;
+      const before=agent.snapshot(), request=before.conversation, first=firstInspect.recovery;
+      if(!request?.requestId || !first?.context)return {ok:false,error:{code:'NO_REQUEST'},data:before};
+      if(first.pendingInbox>0)return {ok:false,error:{code:'RECOVERY_PENDING'},data:before};
+      const choice=dialog.showMessageBoxSync(win,{type:'warning',noLink:true,defaultId:0,cancelId:0,
+        buttons:['取消','放弃等待并继续'],title:'放弃等待未知请求',
+        message:'只会记录为“用户放弃等待，结果仍未知”，不会写成完成、已取消或失败。',
+        detail:`会话：${before.selectedSessionId || '未知'}\n请求：${request.requestId}\n旧请求 ID 将永久不能再发送；之后只能发送新 ID。未知结果仍保留在审计记录中。`});
+      if(choice!==1)return {ok:false,error:{code:'RECOVERY_CANCELLED'},data:agent.snapshot()};
+      const secondInspect=await agent.call('inspectCurrentRecovery',{});
+      if(!secondInspect.ok)return secondInspect;
+      const after=agent.snapshot(), now=after.conversation, second=secondInspect.recovery;
+      if(!now || now.requestId!==request.requestId || now.run!==request.run || now.status!==request.status
+        || after.hostId!==before.hostId || after.selectedSessionId!==before.selectedSessionId
+        || second.pendingInbox>0 || !second?.context || !sameRecoveryBoundary(first.context,second.context))
+        return {ok:false,error:{code:'RECOVERY_CHANGED'},data:after};
+      const context={version:1,hostId:after.hostId,sessionId:after.selectedSessionId,mode:after.mode,
+        scope:second.context.scope,serviceEpoch:after.recoveryEpoch,requestId:now.requestId,run:now.run,status:now.status,
+        digest:second.context.digest,revision:second.context.revision,eventState:second.context.eventState,
+        pendingInbox:second.pendingInbox,journalDigest:second.context.journalDigest};
+      const nonce=issueGrant('abandon',agent,context);if(!takeGrant('abandon',agent,nonce,context))return {ok:false,error:{code:'RECOVERY_CHANGED'},data:after};return agent.call('abandon',{confirmation:{nonce,context}});
+    }
+    return agent.call(method,input);
+  };
   ipcMain.handle('real-agent:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED'}};
     if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING'}};
-    return realAgent.call(method,input);
+    return recoveryCall(realAgent,method,input);
   });
   win.on('closed',()=>{void realAgent.close().catch(()=>{});});
   ipcMain.handle('model-config:call',(event,method,input)=>{
@@ -117,10 +169,10 @@ function createWindow() {
     return modelConfig.call(method,input);
   });
   win.on('closed',()=>modelConfig.call('clear'));
-  ipcMain.handle('owned-agent:call',(event,method,input)=>{
+  ipcMain.handle('owned-agent:call',async(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED'}};
     if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING'}};
-    return ownedAgent.call(method,input);
+    return recoveryCall(ownedAgent,method,input);
   });
   win.on('closed',()=>{void ownedAgent.close().catch(()=>{});});
   ipcMain.handle('agent:call',(event,method,input)=>{

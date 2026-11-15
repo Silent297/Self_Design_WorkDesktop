@@ -6,7 +6,9 @@ const { createOwnedDesktop } = require('./owned-desktop.cjs');
 const error = code => ({ ok: false, error: { code } });
 const codes = new Set(['INVALID_REQUEST','INVALID_SESSION','INVALID_MODEL_CONFIG','SERVICE_BUSY','SERVICE_CLOSING',
   'SESSION_CREATE_MISMATCH','SESSION_CATALOG_CORRUPT','SESSION_CATALOG_UNSAFE','SESSION_CATALOG_LIMIT',
-  'HOST_STORAGE_UNSAFE','HOST_STORAGE_CORRUPT','HOST_STORAGE_UNMANAGED','MODEL_CONFIG_CHANGED']);
+  'HOST_STORAGE_UNSAFE','HOST_STORAGE_CORRUPT','HOST_STORAGE_UNMANAGED','MODEL_CONFIG_CHANGED',
+  'RECOVERY_NOT_FOUND','RECOVERY_LIMIT','RECOVERY_CHANGED','RECOVERY_CORRUPT','RECOVERY_PENDING','RECOVERY_NOT_NEEDED',
+  'RECOVERY_FAILED','REQUEST_ABANDONED']);
 function createSessionDesktop({ root, mode = 'synthetic-validation', getModelConfig, changed = () => {}, desktopFactory = createOwnedDesktop }) {
   root = path.resolve(root);
   let current, catalog, scope, selected = null, list = [], transition, closing, epoch = 0, lastError = null;
@@ -68,8 +70,21 @@ function createSessionDesktop({ root, mode = 'synthetic-validation', getModelCon
           if (id === selected && current?.snapshot().phase === 'connected') return { ok: true };
           return open(id);
         });
-      } else if (['send','cancel','reconcile'].includes(method)) {
-        if (transition || closing) result = error('SERVICE_BUSY');
+      } else if (method === 'inspectRecovery') {
+        if (Object.keys(input).length) result = error('INVALID_REQUEST');
+        else if (transition || closing) result = error('SERVICE_BUSY');
+        else result = await operate(() => current ? current.call('inspectRecovery', {}) : error('DISCONNECTED'));
+      } else if (method === 'inspectCurrentRecovery') {
+        if (Object.keys(input).length) result = error('INVALID_REQUEST');
+        else if (transition || closing) result = error('SERVICE_BUSY');
+        else result = await operate(() => current ? current.call('inspectCurrentRecovery', {}) : error('DISCONNECTED'));
+      } else if (method === 'repairRecovery') {
+        if (Object.keys(input).join(',') !== 'confirmation' || !input.confirmation || typeof input.confirmation !== 'object') result = error('INVALID_REQUEST');
+        else result = await operate(() => current ? current.call('repairRecovery', { confirmation: input.confirmation }) : error('DISCONNECTED'));
+      } else if (['send','cancel','reconcile','loadEarlier','abandon'].includes(method)) {
+        if (['loadEarlier'].includes(method) && Object.keys(input).length) result = error('INVALID_REQUEST');
+        else if (method === 'abandon' && (Object.keys(input).join(',') !== 'confirmation' || !input.confirmation || typeof input.confirmation !== 'object')) result = error('INVALID_REQUEST');
+        else if (transition || closing) result = error('SERVICE_BUSY');
         else result = current ? await current.call(method, input) : error('DISCONNECTED');
       } else result = error('INVALID_REQUEST');
       return { ...result, data: snapshot() };

@@ -1,30 +1,35 @@
 // Main-process-only core. The host adapter must own its isolated runtime and
 // normalize verified DSH events. Never construct this from a pasted Gateway URL.
 const { identity, request } = require('./request-journal.cjs');
-const { recentMessages } = require('./recent-messages.cjs');
+const { PAGE_MESSAGES, excerpt, normalizeMessages, mergeMessages } = require('./history-window.cjs');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const TERMINAL = new Set(['completed', 'aborted', 'failed']);
+const HISTORY_PAGE_ATTEMPTS = 8;
 const CODES = new Set(['INVALID_REQUEST', 'INVALID_HOST', 'INVALID_SESSION', 'INVALID_EVIDENCE',
   'JOURNAL_UNSAFE', 'JOURNAL_CORRUPT', 'JOURNAL_REPLACED', 'JOURNAL_CONFLICT', 'JOURNAL_INCOMPLETE', 'JOURNAL_LIMIT',
-  'REQUEST_MISMATCH', 'REQUEST_BUSY', 'REQUEST_UNKNOWN', 'SESSION_BUSY', 'DISPOSED', 'DISCONNECTED',
+  'REQUEST_MISMATCH', 'REQUEST_BUSY', 'REQUEST_UNKNOWN', 'REQUEST_ABANDONED', 'SESSION_BUSY', 'DISPOSED', 'DISCONNECTED',
   'STREAM_SESSION_MISMATCH', 'STREAM_PROTOCOL', 'STREAM_LIMIT', 'STREAM_GAP', 'TIMEOUT', 'CONNECTION_FAILED',
-  'NOT_RUNNING', 'CANCEL_PENDING', 'CANCEL_UNKNOWN', 'NO_REQUEST', 'STORAGE_ERROR', 'CONVERSATION_ERROR']);
+  'NOT_RUNNING', 'CANCEL_PENDING', 'CANCEL_UNKNOWN', 'NO_REQUEST', 'NO_HISTORY', 'NOT_SUPPORTED', 'STORAGE_ERROR', 'CONVERSATION_ERROR']);
 const safeCode = (error, fallback = 'CONVERSATION_ERROR') => CODES.has(error?.code) ? error.code
   : ['ENOSPC', 'EACCES', 'EPERM', 'EIO', 'EROFS', 'ENOENT', 'EBUSY', 'EMFILE'].includes(error?.code) ? 'STORAGE_ERROR' : fallback;
 function createControlledConversation({ host, journal, changed = () => {}, timeoutMs = 10000 }) {
   identity({ hostId: host?.id, sessionId: 'validation', requestId: 'validation' });
   if (!Array.isArray(host.sessions) || !host.sessions.length || host.sessions.length > 2000
     || !['follow', 'prompt', 'cancel', 'inspect'].every(k => typeof host[k] === 'function')
+    || (host.page !== undefined && typeof host.page !== 'function')
     || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) fail('INVALID_HOST');
   const sessions = new Set(host.sessions);
   for (const sessionId of sessions) identity({ hostId: host.id, sessionId, requestId: 'validation' });
   const hostId = host.id;
   let epoch = 0, subscription, disposed = false, dispatching = false, canceling = false, inspecting = false, cancelTransport = false;
   let state = { status: 'idle', sessionId: null, cursor: -1, run: 'idle', requestId: null,
-    admission: null, liveText: '', lastMessage: null, messages: [], historyTruncated: false, error: null };
-  const pending = () => state.requestId && !TERMINAL.has(state.run);
+    admission: null, liveText: '', lastMessage: null, messages: [], historyTruncated: false,
+    historyBefore: null, historyHasMore: false, historyLoading: false, historySkipped: 0, error: null };
+  const pending = () => state.requestId && !TERMINAL.has(state.run) && state.run !== 'abandoned';
   const snapshot = () => structuredClone({ ...state, canSend: !disposed && state.status === 'ready' && !pending() && !dispatching && !inspecting && !canceling && !cancelTransport && state.run !== 'conflict',
-    canCancel: !disposed && state.status === 'ready' && !!pending() && !canceling && !cancelTransport && !inspecting && !['conflict', 'canceling'].includes(state.run) });
+    canCancel: !disposed && state.status === 'ready' && !!pending() && !canceling && !cancelTransport && !inspecting && !['conflict', 'canceling'].includes(state.run),
+    canLoadEarlier: !disposed && state.status === 'ready' && state.historyHasMore && Number.isSafeInteger(state.historyBefore)
+      && state.historyBefore > 0 && !state.historyLoading && !inspecting && !canceling && !cancelTransport });
   const publish = () => changed(snapshot());
   const scope = () => ({ hostId, sessionId: state.sessionId, requestId: state.requestId });
   function bounded(value) {
@@ -51,9 +56,14 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
       if (value?.sessionId !== state.sessionId) fail('STREAM_SESSION_MISMATCH');
       if (value.type === 'snapshot') {
         if (state.status !== 'opening' || !Number.isSafeInteger(value.cursor) || value.cursor < -1) fail('STREAM_PROTOCOL');
-        const history = recentMessages(value.messages || []);
+        const history = normalizeMessages(value.messages || []);
         if (history.messages.some(m=>m.seq > value.cursor)) fail('STREAM_PROTOCOL');
+        const before = Number.isSafeInteger(value.historyBefore) ? value.historyBefore
+          : history.messages[0]?.seq ?? null;
+        if (before !== null && (before < 0 || before > value.cursor + 1)) fail('STREAM_PROTOCOL');
+        if (value.hasMore === true && (before === null || before === 0)) fail('STREAM_PROTOCOL');
         state.messages = history.messages; state.historyTruncated = !!value.truncated || history.truncated;
+        state.historyBefore = before; state.historyHasMore = value.hasMore === true; state.historySkipped = 0;
         state.lastMessage = state.messages.at(-1) || null;
         state.cursor = value.cursor; state.status = 'ready';
       } else {
@@ -69,9 +79,10 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
           state.cursor = value.seq;
           if (['user/message', 'assistant/message'].includes(value.kind)) {
             if (typeof value.text !== 'string' || !value.text.isWellFormed() || value.text.length > 262144) fail('STREAM_LIMIT');
-            state.lastMessage = { seq: value.seq, role: value.kind === 'user/message' ? 'user' : 'assistant', text: value.text };
-            const history = recentMessages([...state.messages, state.lastMessage]);
-            state.messages = history.messages; state.historyTruncated ||= history.truncated;
+            const view = excerpt(value.text);
+            state.lastMessage = { seq: value.seq, role: value.kind === 'user/message' ? 'user' : 'assistant', ...view };
+            state.messages = mergeMessages(state.messages, [state.lastMessage]);
+            state.historyTruncated ||= view.truncated;
             if (value.kind === 'assistant/message' && value.requestId === state.requestId) state.liveText = '';
           } else if (value.kind === 'turn/end' && value.requestId === state.requestId) {
             if (!TERMINAL.has(value.outcome)) fail('STREAM_PROTOCOL');
@@ -102,7 +113,8 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
       operation.epoch = current;
       state = { status: 'opening', sessionId, cursor: -1, run: outstanding.length ? 'unknown' : 'idle',
         requestId: outstanding.length === 1 ? outstanding[0].requestId : null, admission: outstanding[0]?.status || null,
-        liveText: '', lastMessage: null, messages: [], historyTruncated: false, error: null };
+        liveText: '', lastMessage: null, messages: [], historyTruncated: false,
+        historyBefore: null, historyHasMore: false, historyLoading: false, historySkipped: 0, error: null };
       if (outstanding.length > 1 || outstanding[0]?.status === 'conflict') state.run = 'conflict';
       publish();
       let ready, failed;
@@ -124,6 +136,57 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
       catch (e) { offline(safeCode(e, 'CONNECTION_FAILED'), current); throw e; }
       return snapshot();
     }); },
+    loadEarlier() { return guarded(async operation => {
+      if (state.status !== 'ready') fail('DISCONNECTED');
+      if (state.historyLoading) fail('SESSION_BUSY');
+      if (!state.historyHasMore || !Number.isSafeInteger(state.historyBefore) || state.historyBefore < 1) fail('NO_HISTORY');
+      if (typeof host.page !== 'function') fail('NOT_SUPPORTED');
+      const current = epoch, sessionId = state.sessionId;
+      let cursor = state.historyBefore, hasMore = true, collected = [], pages = 0, truncated = false;
+      state.historyLoading = true; state.historySkipped = 0; state.error = null; publish();
+      try {
+        while (hasMore && pages < HISTORY_PAGE_ATTEMPTS) {
+          if (operation.epoch !== epoch || disposed || state.sessionId !== sessionId || state.status !== 'ready') fail('DISCONNECTED');
+          const previous = cursor;
+          const raw = await bounded(host.page({ sessionId, beforeSeq: previous, maxMessages: PAGE_MESSAGES }));
+          if (operation.epoch !== epoch || disposed || state.sessionId !== sessionId) fail('DISCONNECTED');
+          if (!raw || !Array.isArray(raw.messages) || typeof raw.hasMore !== 'boolean') fail('STREAM_PROTOCOL');
+          if (raw.beforeSeq === null) {
+            if (raw.hasMore || raw.messages.length) fail('STREAM_PROTOCOL');
+            cursor = null; hasMore = false; pages++; break;
+          }
+          if (!Number.isSafeInteger(raw.beforeSeq) || raw.beforeSeq < 0 || raw.beforeSeq >= previous
+            || (raw.hasMore && raw.beforeSeq === 0)) fail('STREAM_PROTOCOL');
+          if (raw.messages.some(m => !m || !Number.isSafeInteger(m.seq) || m.seq >= previous)) fail('STREAM_PROTOCOL');
+          const page = normalizeMessages(raw.messages, { maxItems: PAGE_MESSAGES });
+          truncated ||= page.truncated;
+          cursor = raw.beforeSeq; hasMore = raw.hasMore; pages++;
+          if (page.messages.length || !hasMore) { collected = page.messages; break; }
+          // A page can contain only tool/runtime-context events. Its raw event
+          // cursor still advances, so skip it without ever re-reading the same
+          // page; the hard attempt cap keeps a single UI action bounded.
+        }
+        if (operation.epoch !== epoch || disposed || state.sessionId !== sessionId) fail('DISCONNECTED');
+        state.messages = mergeMessages(state.messages, collected);
+        state.historyBefore = cursor; state.historyHasMore = hasMore && cursor !== null;
+        state.historySkipped = pages - (collected.length ? 1 : 0);
+        state.historyTruncated ||= truncated;
+      } finally {
+        if (operation.epoch === epoch && !disposed) { state.historyLoading = false; publish(); }
+      }
+      return snapshot();
+    }); },
+    abandon(input) { return guarded(async () => {
+      if (state.status !== 'ready') fail('DISCONNECTED');
+      if (dispatching || inspecting || canceling || cancelTransport) fail('REQUEST_BUSY');
+      if (!input || Object.keys(input).join(',') !== 'requestId' || typeof input.requestId !== 'string') fail('INVALID_REQUEST');
+      if (!state.requestId || state.requestId !== input.requestId) fail('NO_REQUEST');
+      if (state.run === 'conflict') fail('INVALID_EVIDENCE');
+      const next = journal.abandon({ hostId, sessionId: state.sessionId, requestId: input.requestId });
+      if (next.status !== 'abandoned') fail('INVALID_EVIDENCE');
+      state.run = 'abandoned'; state.admission = next.status; state.error = null; publish();
+      return snapshot();
+    }); },
     send(input) { return guarded(async () => {
       const value = request({ hostId, sessionId: state.sessionId, ...input });
       // Scope is selected by the main process; callers cannot override it.
@@ -139,7 +202,7 @@ function createControlledConversation({ host, journal, changed = () => {}, timeo
       try {
         receipt = await journal.submit(value, req => bounded(host.prompt({ sessionId: req.sessionId, requestId: req.requestId, text: req.text })));
         if (current === epoch && !disposed) { applyAdmission(receipt); if (state.status !== 'ready' && !TERMINAL.has(state.run)) state.run = 'unknown'; }
-      } catch (e) { if (current === epoch && !disposed) { if (e.code === 'REQUEST_MISMATCH') state = prior; else if (!TERMINAL.has(state.run)) state.run = 'unknown'; } throw e; }
+      } catch (e) { if (current === epoch && !disposed) { if (e.code === 'REQUEST_MISMATCH') state = prior; else if (e.code === 'REQUEST_ABANDONED') state.run = 'abandoned'; else if (!TERMINAL.has(state.run)) state.run = 'unknown'; } throw e; }
       finally { dispatching = false; publish(); }
       return { ...receipt, ...snapshot() };
     }); },

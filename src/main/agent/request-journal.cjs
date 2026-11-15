@@ -78,7 +78,7 @@ function createRequestJournal(root, { fault = () => {} } = {}) {
     const initial = readFile(loc, 'intent'); if (!initial) fail('JOURNAL_INCOMPLETE');
     if (!id(initial.hostId) || !id(initial.sessionId) || !id(initial.requestId) || location(initial).key !== loc.key || !/^[a-f0-9]{64}$/.test(initial.requestHash)) fail('JOURNAL_CORRUPT');
     let status = 'unknown', outcome = null;
-    for (const name of ['accepted', 'terminal', 'conflict']) {
+    for (const name of ['accepted', 'terminal', 'conflict', 'abandoned']) {
       const receipt = readFile(loc, name); if (!receipt) continue;
       if (receipt.requestHash !== initial.requestHash || receipt.kind !== name) fail('JOURNAL_CORRUPT');
       if (name === 'terminal') {
@@ -102,7 +102,7 @@ function createRequestJournal(root, { fault = () => {} } = {}) {
       for (const key of names) {
         if (!/^[a-f0-9]{64}$/.test(key)) fail('JOURNAL_CORRUPT');
         const s = read({ key, dir: path.join(root, key) });
-        if (s.hostId === hostId && s.sessionId === sessionId && s.status !== 'completed') result.push(publicState(s));
+        if (s.hostId === hostId && s.sessionId === sessionId && !['completed', 'abandoned'].includes(s.status)) result.push(publicState(s));
       }
       return result;
     },
@@ -112,6 +112,7 @@ function createRequestJournal(root, { fault = () => {} } = {}) {
       catch (e) {
         if (e.code !== 'EEXIST') throw e;
         const existing = read(loc); if (existing.requestHash !== requestHash) fail('REQUEST_MISMATCH');
+        if (existing.status === 'abandoned') fail('REQUEST_ABANDONED');
         if (inflight.has(loc.key)) await inflight.get(loc.key);
         return { ...publicState(read(loc)), duplicate: true };
       }
@@ -131,6 +132,14 @@ function createRequestJournal(root, { fault = () => {} } = {}) {
     terminal(scope, outcome) {
       if (!['completed', 'aborted', 'failed'].includes(outcome)) fail('INVALID_EVIDENCE');
       return receipt(location(scope), 'terminal', { outcome });
+    },
+    abandon(scope) {
+      const loc = location(scope), current = read(loc);
+      if (inflight.has(loc.key)) fail('REQUEST_BUSY');
+      if (current.status === 'completed' || current.status === 'abandoned') return publicState(current);
+      if (current.status === 'conflict') fail('INVALID_EVIDENCE');
+      write(loc, 'abandoned', { requestHash: current.requestHash, kind: 'abandoned' });
+      return publicState(read(loc));
     },
     async reconcile(scope, inspect) {
       const loc = location(scope); read(loc);

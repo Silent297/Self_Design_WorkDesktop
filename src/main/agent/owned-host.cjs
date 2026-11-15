@@ -15,8 +15,8 @@ function environment(root) {
     USERPROFILE: path.join(root, 'user'), HOME: path.join(root, 'user'), APPDATA: path.join(root, 'appdata'), LOCALAPPDATA: path.join(root, 'local'),
     ELECTRON_RUN_AS_NODE: '1', DSH_HOME: path.join(root, 'home'), DSH_TELEMETRY_DISABLED: '1' };
 }
-function forkWorker(root, nonce, mode) {
-  const child = fork(workerPath(), [root, nonce, mode], { execPath: EXE, execArgv: [],
+function forkWorker(root, nonce, mode, recovery = '', expectedDigest = '', expectedJournalDigest = '') {
+  const child = fork(workerPath(), [root, nonce, mode, recovery, expectedDigest, expectedJournalDigest], { execPath: EXE, execArgv: [],
     cwd: path.toNamespacedPath(root), env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   let finish;const exit=new Promise(resolve=>{finish=resolve;});
   child.once('close',finish);
@@ -26,14 +26,17 @@ function forkWorker(root, nonce, mode) {
   child.on('error', () => { if (!child.pid) { try { child.disconnect(); } catch {} finish(); } });
   return {child,exit};
 }
-async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
+async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000, recovery = null, expectedDigest = null, expectedJournalDigest = null }) {
   if (process.platform !== 'win32' || !['synthetic-validation','real-chat'].includes(mode) || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) fail('INVALID_HOST');
+  if (recovery !== null && !['inspect', 'repair'].includes(recovery)) fail('INVALID_RECOVERY');
+  if (recovery === 'repair' && (!/^[a-f0-9]{64}$/.test(expectedDigest || '') || !/^[a-f0-9]{64}$/.test(expectedJournalDigest || ''))) fail('INVALID_RECOVERY');
+  if (recovery !== 'repair' && (expectedDigest !== null || expectedJournalDigest !== null)) fail('INVALID_RECOVERY');
   if(mode==='real-chat')modelConfig=require('./model-config.cjs').validate(modelConfig);
   else if(modelConfig!==undefined)fail('INVALID_HOST');
   root = path.resolve(root); const own = owner(root, true, mode), rootId = directory(root);
   if (hash(fs.readFileSync(path.join(path.dirname(EXE), 'resources/app.asar'))) !== ARCHIVE_SHA256) fail('INSTALL_UNSUPPORTED');
-  const nonce = randomUUID(), pending = new Map(), subscriptions = new Map(); let ready = false, closed = false, stopping = false;
-  const {child,exit} = forkWorker(root, nonce, mode);
+  const nonce = randomUUID(), pending = new Map(), subscriptions = new Map(); let ready = false, closed = false, stopping = false, recoverySummary = null;
+  const {child,exit} = forkWorker(root, nonce, mode, recovery || '', expectedDigest || '', expectedJournalDigest || '');
   function rejectAll() {
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' })); } pending.clear();
     for (const sub of subscriptions.values()) sub.onClose(); subscriptions.clear();
@@ -52,7 +55,9 @@ async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
   }
   const allowed = new Set(['HOST_BUSY', 'HOST_LOCKED', 'HOST_RECOVERY_REQUIRED', 'HOST_STORAGE_UNSAFE', 'HOST_STORAGE_CORRUPT', 'HOST_STORAGE_LIMIT',
     'HOST_SERVICES_MISSING', 'HOST_TOOLS_PRESENT', 'HOST_NETWORK_DENIED', 'HOST_CONFIGURATION_DENIED', 'INVALID_REQUEST', 'INVALID_SESSION', 'HISTORY_LIMIT',
-    'STREAM_PROTOCOL', 'STREAM_GAP', 'STREAM_REQUEST_AMBIGUOUS', 'STREAM_OUTCOME_UNKNOWN', 'PERMISSION_DENIED', 'DISCONNECTED', 'HOST_ERROR']);
+    'STREAM_PROTOCOL', 'STREAM_GAP', 'STREAM_REQUEST_AMBIGUOUS', 'STREAM_OUTCOME_UNKNOWN', 'PERMISSION_DENIED', 'DISCONNECTED', 'HOST_ERROR',
+    'RECOVERY_NOT_FOUND', 'RECOVERY_LIMIT', 'RECOVERY_CHANGED', 'RECOVERY_CORRUPT', 'RECOVERY_PENDING', 'RECOVERY_NOT_NEEDED',
+    'RECOVERY_FAILED', 'INVALID_RECOVERY', 'REQUEST_ABANDONED']);
   const safeCode = code => allowed.has(code) ? code : 'HOST_ERROR';
   let started, failed, initialized=false;
   const startup = new Promise((resolve, reject) => { started = resolve; failed = reject; });
@@ -61,7 +66,7 @@ async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
     if(message.type==='initialize-request'){if(initialized){child.kill();return;}initialized=true;send({type:'initialize',modelConfig});modelConfig=undefined;}
     else if (message.type === 'ready') {
       if (ready || message.hostId !== own.hostId || message.mode !== mode || JSON.stringify(message.sessions) !== JSON.stringify([own.sessionId])) { child.kill(); return; }
-      ready = true; started();
+      recoverySummary = message.recovery || null; ready = true; started();
     } else if (message.type === 'failed') { failed(Object.assign(new Error(safeCode(message.code)), { code: safeCode(message.code) })); child.kill(); }
     else if (message.type === 'reply') {
       const p = pending.get(message.id); if (!p) return; clearTimeout(p.timer); pending.delete(message.id);
@@ -73,7 +78,7 @@ async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
   let startupTimer;
   try { await Promise.race([startup, new Promise((_, reject) => { startupTimer = setTimeout(() => { child.kill(); reject(Object.assign(new Error('TIMEOUT'), { code: 'TIMEOUT' })); }, timeoutMs); })]); }
   catch (e) { child.kill(); await exit; throw e; } finally { clearTimeout(startupTimer); }
-  return Object.freeze({ id: own.hostId, sessions: Object.freeze([own.sessionId]), mode,
+  return Object.freeze({ id: own.hostId, sessions: Object.freeze([own.sessionId]), mode, recovery: recoverySummary,
     async follow({ sessionId, onFrame, onClose }) {
       if (subscriptions.size || sessionId !== own.sessionId) fail('HOST_BUSY');
       const subscription = randomUUID(); subscriptions.set(subscription, { onFrame, onClose });
@@ -81,6 +86,8 @@ async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000 }) {
       catch (e) { subscriptions.delete(subscription); throw e; }
       return { close() { if (!subscriptions.delete(subscription)) return; void call('unfollow', { sessionId, subscription }).catch(() => {}); } };
     },
+    page(input) { return call('page', input); },
+    recoverySnapshot(input) { return call('recoverySnapshot', input); },
     prompt(input) { return call('prompt', input); }, cancel(input) { return call('cancel', input); },
     inspect(input) { return call('inspect', input); }, diagnostics() { return call('diagnostics'); },
     async close({ force = false } = {}) {

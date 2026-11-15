@@ -4,6 +4,21 @@
 
 ## 目标
 
+## P5-01B-5C 完成记录（T0093）
+
+2026-11-14 by codex：用户授权本轮实现有界持久历史分页与人工中断恢复；T0093/E0237 已认领为唯一项目写入者。除文档/进度/台账/看板外，本轮修改了历史、恢复、UI 和验证代码。未发送真实提供商请求，未访问原 DSH 会话/配置/凭据、真实笔记或旧业务库。最终独立复核与收工通知前不标 done、不提交。
+
+- [x] 历史窗口：打开仍为官方 50 条；用户每次加载 20 条，`beforeSeq` 为排他原始事件 seq，纯上下文空显示页按原始游标推进并最多自动跳过 8 页；跨页 seq 合并不丢行、不重复、不重排，live 事件不重复历史。
+- [x] 长消息：原记录保留，显示最多 8192 个 UTF-16 码元（75% 开头 + 25% 末尾，代理对安全），显示精确原长度/边界；`hasMore` 不依赖显示截断。
+- [x] 桌面：真实 Electron 发送 55 个合成轮次（含 9000 字符长消息），重连后从 50 行连续加载超过 100 行；草稿、滚动位置、无重复/乱序、`hasMore=false` 和长消息边界均通过。
+- [x] 恢复预检：`sessionPersistence.stat/read` 固定 512 事件块累积，校验事件/字节预算、身份/revision、seq/结构；只读 `requireStoredLog` 的 `tornTruncateTo`/`recoveredTail` 非空拒绝；合成 closers 不再永久锁死已合法修复的 closed interrupted。
+- [x] 人工修复：只读 inspect 零 Session/Agent/model/tool；main native 确认后用 host/session、scope、service epoch、raw digest/revision/eventState、journal digest 绑定的一次性 nonce；worker 在 resolveAgent 前重读 raw/journal；实际追加 2 条业务 closers（`step/end`、`turn/end`）和 1 条官方 `session/end-seed`、无新 turn、modelCalls/toolBodies=0；closed interrupted 重复修复不再追加。
+- [x] pending inbox：真实合成 2 条队列时 inspect 为 pending-inbox，修复在 not-needed 判断前被 `RECOVERY_PENDING` 拒绝，事件数/队列不变；本版不提供清队列按钮。
+- [x] journal/abandon：unknown 不因修复变成完成；service 独立预检损坏/半写/conflict，native 后再次校验；只追加 abandoned 处置记录，旧 requestId 返回 `REQUEST_ABANDONED`，新消息使用新 ID；inflight 与 dispatch 互斥；service abandon 校验 scope，拒绝 `inspectingRecovery`，await 后重验 epoch/inspecting/host/session，controlled abandon 拒绝 dispatching/inspecting/canceling/cancelTransport；修复尾按类型区分业务 closer 与官方 seed 元数据。
+- [x] 验证：P5 Node/Electron 各 124/124；Agent 桌面 18/18（51 源哈希）；官方宿主 13/13（16 哈希）；官方恢复 9/9（15 哈希）；恢复 UI 通过（16 哈希）；自有服务 3/3（12 哈希）；ASAR 4/4（27 哈希）。证据见 `docs/P5-01B-5C实现与验收.md`。
+- [x] 2026-11-15 by qoder：两路最终独立只读复核通过、T0093 按完成收口，六份 124 版证据 source hash/current/ASAR/安装指纹一致，完成本轮唯一 Git 提交。恢复 UI 测试替换了 native 确认函数；真实模型恢复、真实系统对话框人工点击未覆盖，不宣称通过。
+- 下一步（P5-02）：受控业务读取工具与规划提案接口；后续预览批准执行/撤销闭环。P5 整体未完成，pending 队列清理、real recovery 等限制保留，不提前开展下一批。
+
 ## P5-01B-5B 当前实施（T0092）
 
 2026-11-14 by codex：用户授权常驻 Agent 对话与自有 Session 同屏整合。本轮唯一项目写入执行者；最终独立只读复核已通过（代码/证据/46/25/14 哈希一致，无阻塞），已按复核意见收紧 P2、草稿分支、隐藏采样、窄/移动配置与截图证据的表述。除文档/进度/台账/看板外未再修改源码，未重跑产品测试；T0092 已追加 done，进入本轮唯一 Git 提交收口。不发送实际提供商请求，不访问真实笔记、旧业务库、原 DSH 会话/配置/凭据。

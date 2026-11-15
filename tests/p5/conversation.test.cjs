@@ -25,6 +25,29 @@ test('reconnected text history never settles an uncertain request without termin
   assert.equal((await f.conversation.open('session-one')).ok,true);
   const s=f.conversation.snapshot();assert.equal(s.messages[0].text,'looks complete');assert.equal(s.run,'unknown');assert.equal(s.canSend,false);
 });
+test('manual abandonment is explicit, releases only the unknown barrier, and never retries the old ID', async t => {
+  const f = fixture(); t.after(() => f.conversation.dispose()); await f.conversation.open('session-one');
+  await send(f.conversation); f.follows.at(-1).onClose();
+  f.host.follow = async options => { options.onFrame({ type: 'snapshot', sessionId: options.sessionId, cursor: 0 }); return { close() {} }; };
+  assert.equal((await f.conversation.open('session-one')).ok, true);
+  assert.equal(f.conversation.snapshot().run, 'unknown'); assert.equal(f.conversation.snapshot().canSend, false);
+  assert.equal((await f.conversation.abandon({ requestId: 'request-one' })).ok, true);
+  assert.equal(f.conversation.snapshot().run, 'abandoned'); assert.equal(f.conversation.snapshot().canSend, true);
+  assert.equal(f.calls.filter(x => Array.isArray(x) && x[0] === 'prompt').length, 1);
+  assert.equal((await f.conversation.send({ requestId: 'request-one', text: 'synthetic prompt' })).error.code, 'REQUEST_ABANDONED');
+  assert.equal(f.calls.filter(x => Array.isArray(x) && x[0] === 'prompt').length, 1);
+  assert.equal((await f.conversation.send({ requestId: 'request-new', text: 'new prompt' })).ok, true);
+});
+test('abandon cannot race an in-flight dispatch', async t => {
+  let release, dispatches = 0;
+  const f = fixture({ prompt: () => { dispatches++; return new Promise(resolve => { release = resolve; }); } });
+  t.after(() => f.conversation.dispose()); await f.conversation.open('session-one');
+  const pending = send(f.conversation);
+  for (let i = 0; i < 20 && dispatches === 0; i++) await tick();
+  assert.equal((await f.conversation.abandon({ requestId: 'request-one' })).error.code, 'REQUEST_BUSY');
+  release({ accepted: true }); await pending;
+  assert.equal(dispatches, 1);
+});
 test('no startup activity; only a main-process-selected owned session may be followed', async t => {
   const f = fixture(); t.after(() => f.conversation.dispose()); assert.deepEqual(f.calls, []); assert.equal(f.conversation.snapshot().canSend, false);
   assert.equal((await f.conversation.open('original-unowned-session')).error.code, 'INVALID_SESSION'); assert.deepEqual(f.calls, []);

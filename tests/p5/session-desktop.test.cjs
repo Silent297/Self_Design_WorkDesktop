@@ -4,10 +4,10 @@ const {createOwnedDesktop}=require('../../src/main/agent/owned-desktop.cjs');
 const {owner}=require('../../src/main/agent/host-storage.cjs');
 function fixture(extra={}){
  const root=path.resolve('_work/p5/session-desktop-unit',randomUUID(),'agent'),feeds=new Map(),calls=[];
- const options={root,...extra,desktopFactory:input=>createOwnedDesktop({...input,startHost:async o=>{
+ const options={root,...extra,desktopFactory:input=>createOwnedDesktop({...input,startHost:extra.startHost||(async o=>{
   const own=owner(o.root,false,o.mode);calls.push(o);await extra.beforeHost?.(calls.length);
   return{id:own.hostId,sessions:[own.sessionId],async follow(feed){feeds.set(own.sessionId,feed);feed.onFrame({type:'snapshot',sessionId:own.sessionId,cursor:-1});return{close(){}};},prompt:async()=>({accepted:true}),cancel:async()=>({accepted:true}),inspect:async()=>({occurrences:0,completed:false}),close:async()=>{}};
- }})};
+ })})};
  return {options,root,feeds,calls,desktop:createSessionDesktop(options)};
 }
 const connect=d=>d.call('connect',{mode:'synthetic-validation'});
@@ -16,6 +16,18 @@ test('session desktop stays cold and rejects caller roots and unlisted identitie
  assert.equal((await f.desktop.call('connect',{mode:'synthetic-validation',root:'foreign'})).ok,false);assert.equal(f.calls.length,0);
  await connect(f.desktop);const id=f.desktop.snapshot().selectedSessionId;
  assert.equal((await f.desktop.call('selectSession',{sessionId:'foreign'})).error.code,'INVALID_SESSION');assert.equal(f.desktop.snapshot().selectedSessionId,id);await f.desktop.close();
+});
+test('recovery inspection and repair remain scoped to the selected owned session',async()=>{
+ const digest='b'.repeat(64),summary={version:1,eventCount:7,digest,revision:'revision-session',eventState:'shared-frozen',unclosed:true,interruptedTurns:0,pendingInbox:0,pendingJournal:[],state:'repair-available'};
+ const f=fixture({startHost:async o=>{const own=owner(o.root,true,o.mode);
+  if(o.recovery==='inspect')return{id:own.hostId,sessions:[own.sessionId],recovery:summary,close:async()=>{}};
+  if(o.recovery==='repair')return{id:own.hostId,sessions:[own.sessionId],recovery:{...summary,unclosed:false,interruptedTurns:1,repaired:true,repairedEvents:3},async follow(feed){feed.onFrame({type:'snapshot',sessionId:own.sessionId,cursor:-1});return{close(){}};},prompt:async()=>({accepted:true}),cancel:async()=>({accepted:true}),inspect:async()=>({occurrences:0,completed:false}),close:async()=>{}};
+  throw Object.assign(Error('private'),{code:'HOST_RECOVERY_REQUIRED'});
+ }});
+ assert.equal((await connect(f.desktop)).error.code,'HOST_RECOVERY_REQUIRED');assert.equal(f.desktop.snapshot().phase,'recovery-required');
+ const inspected=await f.desktop.call('inspectRecovery');assert.equal(inspected.ok,true);assert.equal(inspected.recovery.state,'repair-available');assert.equal(inspected.data.phase,'recovery-required');
+ const repaired=await f.desktop.call('repairRecovery',{confirmation:{nonce:randomUUID(),context:inspected.recovery.context}});assert.equal(repaired.ok,true);assert.equal(repaired.data.phase,'connected');assert.equal(repaired.data.recovery.repaired,true);assert.equal(repaired.data.conversation.canSend,true);
+ await f.desktop.close();
 });
 test('new sessions switch owned roots and repeated creation does not duplicate records',async()=>{
  const f=fixture();await connect(f.desktop);const first=f.desktop.snapshot().selectedSessionId,intent={requestId:randomUUID(),title:'会话二'};

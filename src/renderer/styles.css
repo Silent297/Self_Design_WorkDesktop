@@ -154,17 +154,24 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .owned-session,.owned-status,.owned-recovery { overflow-wrap:anywhere; }
 .owned-status,.owned-recovery { margin:0; font-size:12px; }
 .owned-status { color:#566770; }
-.owned-recovery { color:#8b4a12; }
+.owned-recovery { color:#8b4a12; display:flex; flex-direction:column; gap:4px; }
+.owned-recovery p { margin:0; }
+.owned-recovery-preview { margin:0; max-height:180px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.45 ui-monospace,Consolas,monospace; }
+.owned-recovery button { align-self:flex-start; white-space:normal; overflow-wrap:anywhere; }
 .owned-recovery:empty { display:none; }
 .owned-session-hint { margin:10px 0 0; font-size:10px; line-height:1.5; color:#8b9499; overflow-wrap:anywhere; }
 .owned-session-title { display:block; box-sizing:border-box; width:100%; margin:6px 0; }
 .owned-sessions { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
 .owned-sessions button { width:100%; max-width:100%; text-align:left; white-space:normal; overflow-wrap:anywhere; }
 .owned-sessions button[aria-pressed="true"] { background:#edf3ff; border-color:#728dcc; }
+.owned-history-tools { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:4px 0; }
+.owned-history-tools button { white-space:normal; overflow-wrap:anywhere; }
+.owned-history-status { font-size:11px; color:#566770; overflow-wrap:anywhere; }
 .owned-history { max-height:220px; overflow:auto; border-top:1px solid #f0f3f5; border-bottom:1px solid #f0f3f5; padding:4px 0; }
 .owned-history article { padding:6px 2px; font-size:12px; }
 .owned-history strong { font-weight:600; }
 .owned-history pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0; font:inherit; }
+.owned-history small { display:block; color:#8b4a12; overflow-wrap:anywhere; }
 .model-config-dialog { box-sizing:border-box; width:640px; max-width:calc(100vw - 32px); max-height:calc(100vh - 32px); overflow:auto; padding:20px; border:1px solid #dce0e3; border-radius:10px; }
 .model-config-dialog::backdrop { background:#15232f55; }
 .model-config-dialog button { margin:4px; }

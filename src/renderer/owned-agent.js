@@ -22,9 +22,13 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       ? '先在模型配置中填写 HTTPS 接口和密钥。发送会把本会话上下文传给所选接口，可能产生费用；普通工具全部禁用。'
       : '本地合成模型，用于验证对话功能；不会调用真实模型或读取原 DSH 会话。'}</p>
     <p role="status" class="owned-status"></p>
-    <p class="owned-recovery"></p>
+    <div class="owned-recovery" role="region" aria-label="会话恢复"></div>
     <p class="owned-session"></p>
-    <div class="owned-history" aria-label="${real ? '模型' : '合成'}会话近期历史"></div>
+    <div class="owned-history-tools">
+      <button data-owned="loadEarlier" hidden>加载更早消息</button>
+      <span class="owned-history-status" role="status"></span>
+    </div>
+    <div class="owned-history" aria-label="${real ? '模型' : '合成'}会话历史"></div>
     <pre class="owned-output" aria-label="${real ? '模型' : '合成'}输出"></pre>
     <div class="agent-compose">
       <label>${real ? '消息' : '验证消息'}<textarea aria-label="${real ? '模型消息' : '验证消息'}" maxlength="16000" placeholder="草稿按会话保留在当前窗口；切换模式或隐藏模块不会清空"></textarea></label>
@@ -33,7 +37,7 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
   </section>`;
   const q = selector => panel.querySelector(selector);
   const textarea = q('textarea');
-  let state, busy = false, message = '', request, draftSession = 'unconnected', createIntent;
+  let state, busy = false, message = '', request, draftSession = 'unconnected', createIntent, scrollAnchor = null;
   const drafts = new Map();
   function render(next) {
     if (next) state = next;
@@ -49,13 +53,48 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       textarea.value = existing ?? carried ?? '';
       draftSession = selected;
       request = undefined;
+      scrollAnchor = null;
     }
     const c = state?.conversation;
     q('.owned-status').textContent = message || `${real ? '所选模型' : '合成模型'} · ${state?.phase || 'disconnected'} · ${c?.run || 'idle'}${c?.error ? ' · ' + c.error : ''}`;
     q('.owned-session').textContent = state?.selectedSessionId || state?.sessions?.[0] || (real ? '尚未连接模型会话' : '尚未连接合成会话');
-    q('.owned-recovery').textContent = state?.error === 'HOST_RECOVERY_REQUIRED'
-      ? '上次任务中断，已停止连接并保留记录。不会自动重发；目前尚不支持恢复该任务，请保留数据等待恢复功能。'
-      : c?.historyTruncated ? '历史显示已截取，原始记录保留。' : '';
+    const recovery = q('.owned-recovery'); recovery.replaceChildren();
+    const addRecovery = (tag, text, props = {}) => { const node = document.createElement(tag); node.textContent = text; Object.assign(node, props); recovery.append(node); return node; };
+    const note = state?.recovery;
+    const recoveryIssue = state?.phase === 'recovery-required' && (state?.error || note);
+    if (state?.error === 'HOST_RECOVERY_REQUIRED' || recoveryIssue || note) {
+      if (note?.repaired) addRecovery('p', `已按官方 AgentLoop 修复原始 Session 尾部：新增 ${note.repairedEvents ?? 0} 条关闭记录；未重发旧消息，模型/工具调用均为 0。`);
+      else if (note) addRecovery('p', `已读取原始记录：${note.eventCount} 条；未闭合 ${note.unclosed ? '是' : '否'}；已闭合中断轮次 ${note.interruptedTurns}；待处理队列 ${note.pendingInbox}。`);
+      else addRecovery('p', state?.error && state.error !== 'HOST_RECOVERY_REQUIRED'
+        ? `检查未完成：${state.error}。原始记录仍保留；可重新只读检查，不会自动绕过损坏。`
+        : '上次任务中断，已停止连接并保留记录。不会自动重发。可先只读检查原始尾部，再决定是否人工修复。');
+      if (note?.preview) {
+        const preview = addRecovery('pre', `原请求（预览）：\n${note.preview.request || '（未找到用户请求）'}\n\n部分输出（预览）：\n${note.preview.assistant || '（尚无部分输出）'}${note.preview.truncated ? '\n（预览有界截断；完整原记录仍保留）' : ''}`);
+        preview.className = 'owned-recovery-preview';
+      }
+      if (!note) {
+        const inspect = addRecovery('button', '检查中断记录', { disabled: busy });
+        inspect.dataset.owned = 'inspectRecovery';
+      } else if (note.pendingInbox > 0) {
+        addRecovery('p', '存在未执行的排队消息，本版本保持发送屏障；不会清空队列或把它当作已恢复。');
+      } else if (note.state === 'repair-available') {
+        const repair = addRecovery('button', '人工修复并继续', { disabled: busy });
+        repair.dataset.owned = 'repairRecovery';
+      } else {
+        addRecovery('p', note.interruptedTurns ? '该中断轮次在原始记录中已经闭合；不会再次追加关闭记录。' : '没有未闭合的中断尾部。');
+        if (state?.phase === 'recovery-required') {
+          const reconnect = addRecovery('button', '重新连接（不重复修复）', { disabled: busy });
+          reconnect.dataset.owned = 'reconnectRecovery';
+        }
+      }
+      if (note?.pendingJournal?.length) {
+        addRecovery('p', `未知请求 ${note.pendingJournal.length} 个；结果仍保留为未知，旧请求 ID 不能重发。`);
+        if (state?.conversation?.requestId && state.conversation.run !== 'abandoned') {
+          const abandon = addRecovery('button', '放弃等待并继续', { disabled: busy });
+          abandon.dataset.owned = 'abandon';
+        }
+      }
+    }
     const sessions = q('.owned-sessions'); sessions.replaceChildren();
     for (const item of state?.sessionList || []) {
       const button = document.createElement('button'); button.textContent = item.title; button.dataset.ownedSession = item.id;
@@ -63,12 +102,32 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       sessions.append(button);
     }
     q('[data-owned="createSession"]').disabled = busy || !state?.canSelectSession;
-    const history = q('.owned-history'); history.replaceChildren();
+    const loadEarlier = q('[data-owned="loadEarlier"]');
+    loadEarlier.hidden = !c?.historyHasMore && !c?.historyLoading;
+    loadEarlier.disabled = busy || !c?.canLoadEarlier;
+    loadEarlier.textContent = c?.historyLoading ? '正在加载更早消息…' : '加载更早消息';
+    const historyNote = c?.historySkipped
+      ? `已跳过 ${c.historySkipped} 个仅含工具或上下文记录的分页。`
+      : c?.historyHasMore ? '' : (c?.messages?.length ? '已到最早记录。' : '');
+    q('.owned-history-status').textContent = [historyNote,
+      c?.historyTruncated ? '部分超长消息已截取显示，原记录保留；边界见该条消息。' : '']
+      .filter(Boolean).join(' ');
+    const history = q('.owned-history');
+    const anchor = scrollAnchor && !c?.historyLoading ? { ...scrollAnchor } : null;
+    history.replaceChildren();
     for (const item of c?.messages || []) {
       const article = document.createElement('article'), role = document.createElement('strong'), body = document.createElement('pre');
       role.textContent = item.role === 'user' ? '你' : real ? '模型' : '合成模型'; body.textContent = item.text;
-      article.dataset.seq = item.seq; article.append(role, body); history.append(article);
+      article.dataset.seq = item.seq; if (item.truncated) article.dataset.truncated = 'true';
+      article.append(role, body);
+      if (item.truncated) {
+        const boundary = document.createElement('small');
+        boundary.textContent = `原记录 ${item.originalLength} 字符；显示开头 ${item.shownStart} 字符与末尾 ${item.shownEnd} 字符。`;
+        article.append(boundary);
+      }
+      history.append(article);
     }
+    if (anchor) history.scrollTop = anchor.top + history.scrollHeight - anchor.height;
     q('.owned-output').textContent = c?.liveText || c?.lastMessage?.text || '';
     q('[data-owned="connect"]').disabled = busy || state?.phase !== 'disconnected';
     q('[data-owned="disconnect"]').disabled = busy || !state || state.phase === 'disconnected';
@@ -77,7 +136,11 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     q('[data-owned="reconcile"]').disabled = busy || !c?.requestId || c.status !== 'ready';
     try { changed(state); } catch {}
   }
-  async function call(method, input = {}) {
+  async function call(method, input = {}, options = {}) {
+    if (options.preserveScroll) {
+      const history = q('.owned-history');
+      scrollAnchor = { top: history.scrollTop, height: history.scrollHeight };
+    }
     busy = true; message = ''; render();
     try {
       const result = await api(method, input);
@@ -85,7 +148,7 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       render(result.data);
       return result;
     } catch { message = `${real ? '模型' : '验证'}服务不可用，草稿仍保留。`; }
-    finally { busy = false; render(); }
+    finally { busy = false; render(); if (options.preserveScroll) scrollAnchor = null; }
   }
   panel.addEventListener('click', event => {
     const session = event.target.closest('[data-owned-session]')?.dataset.ownedSession;
@@ -101,7 +164,12 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       const title = q('.owned-session-title').value;
       if (!createIntent || createIntent.title !== title) createIntent = { requestId: crypto.randomUUID(), title };
       void call('createSession', createIntent).then(result => { if (result?.ok) { q('.owned-session-title').value = ''; createIntent = undefined; } });
-    } else if (['disconnect', 'cancel', 'reconcile'].includes(action)) void call(action);
+    } else if (action === 'loadEarlier') void call('loadEarlier', {}, { preserveScroll: true });
+    else if (action === 'inspectRecovery') void call('inspectRecovery');
+    else if (action === 'repairRecovery') void call('repairRecovery');
+    else if (action === 'reconnectRecovery') void call('connect', { mode: real ? 'real-chat' : 'synthetic-validation' });
+    else if (action === 'abandon' && state?.conversation?.requestId) void call('abandon');
+    else if (['disconnect', 'cancel', 'reconcile'].includes(action)) void call(action);
   });
   (real ? window.workbench?.onRealAgentChanged : window.workbench?.onOwnedAgentChanged)?.(next => render(next));
   render();

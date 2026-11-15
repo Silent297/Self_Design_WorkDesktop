@@ -1,17 +1,20 @@
 const path = require('node:path'), net = require('node:net');
 const { owner, directory, lockAddress, validateTree, fail } = require('./host-storage.cjs');
-const { bootOfficial } = require('./official-runtime.cjs');
+const { bootOfficial, inspectRuntimeRecovery } = require('./official-runtime.cjs');
 const { createNormalizer, inspectEvents } = require('./session-protocol.cjs');
+const { pageMessages } = require('./history-window.cjs');
 const { request } = require('./request-journal.cjs');
 const root = process.argv[2], nonce = process.argv[3];
-const mode=process.argv[4]||'synthetic-validation';
+const mode=process.argv[4]||'synthetic-validation', recovery=process.argv[5]||null, expectedDigest=process.argv[6]||null, expectedJournalDigest=process.argv[7]||null;
 if (!process.send || !root || !/^[a-f0-9-]{36}$/.test(nonce || '')) process.exit(1);
 // Runtime log output is deliberately not forwarded to the parent or a file.
 process.stdout.write = process.stderr.write = (_chunk, encoding, callback) => { if (typeof encoding === 'function') encoding(); else callback?.(); return true; };
 const send = value => { if (process.connected) process.send({ ...value, nonce }); };
 const codes = new Set(['HOST_BUSY', 'HOST_LOCKED', 'HOST_RECOVERY_REQUIRED', 'HOST_STORAGE_UNSAFE', 'HOST_STORAGE_CORRUPT', 'HOST_STORAGE_LIMIT',
   'HOST_SERVICES_MISSING', 'HOST_TOOLS_PRESENT', 'HOST_NETWORK_DENIED', 'HOST_CONFIGURATION_DENIED', 'INVALID_REQUEST', 'INVALID_SESSION', 'HISTORY_LIMIT',
-  'STREAM_PROTOCOL', 'STREAM_GAP', 'STREAM_REQUEST_AMBIGUOUS', 'STREAM_OUTCOME_UNKNOWN', 'PERMISSION_DENIED', 'DISCONNECTED']);
+  'STREAM_PROTOCOL', 'STREAM_GAP', 'STREAM_REQUEST_AMBIGUOUS', 'STREAM_OUTCOME_UNKNOWN', 'PERMISSION_DENIED', 'DISCONNECTED',
+  'RECOVERY_NOT_FOUND', 'RECOVERY_LIMIT', 'RECOVERY_CHANGED', 'RECOVERY_CORRUPT', 'RECOVERY_PENDING', 'RECOVERY_NOT_NEEDED',
+  'RECOVERY_FAILED', 'INVALID_RECOVERY', 'REQUEST_ABANDONED']);
 const code = e => codes.has(e?.code) ? e.code : 'HOST_ERROR';
 let owned, runtime, lock, stopping = false, admitting = false, busyRequest, stats = {}, streams = new Map();
 let initialize;const initialized=new Promise(resolve=>{initialize=resolve;});
@@ -47,7 +50,8 @@ process.on('message', async message => {
         if (streams.size || !/^[a-f0-9-]{36}$/.test(input.subscription || '')) fail('HOST_BUSY');
         const abort = new AbortController(); streams.set(input.subscription, abort);
         const normalize = createNormalizer(owned.sessionId, frame => send({ type: 'frame', subscription: input.subscription, frame }));
-        const feed = runtime.controller.follow({ address: { kind: 'session', sessionId: owned.sessionId }, assistantStream: true, maxMessages: 30 }, abort.signal);
+        const feed = runtime.controller.follow({ address: { kind: 'session', sessionId: owned.sessionId }, assistantStream: true,
+          maxMessages: 50, turnWindow: { minMessages: 50, minTurns: 2 } }, abort.signal);
         void (async () => {
           let failure = 'DISCONNECTED';
           try { for await (const frame of feed) normalize(frame); }
@@ -59,6 +63,20 @@ process.on('message', async message => {
         })();
         value = { accepted: true };
       } else if (method === 'unfollow') { streams.get(input.subscription)?.abort(); streams.delete(input.subscription); value = { accepted: true }; }
+      else if (method === 'recoverySnapshot') {
+        if (Object.keys(input).sort().join(',') !== 'sessionId' || input.sessionId !== owned.sessionId) fail('INVALID_REQUEST');
+        value = await inspectRuntimeRecovery(runtime.ctx, owned.sessionId, mode, root);
+      }
+      else if (method === 'page') {
+        if (Object.keys(input).sort().join(',') !== 'beforeSeq,maxMessages,sessionId' || !Number.isSafeInteger(input.beforeSeq)
+          || input.beforeSeq < 1 || !Number.isSafeInteger(input.maxMessages) || input.maxMessages < 1 || input.maxMessages > 50) fail('INVALID_REQUEST');
+        const beforeSeq = input.beforeSeq;
+        const raw = await runtime.controller.page({ address: { kind: 'session', sessionId: owned.sessionId },
+          throughSeq: beforeSeq - 1, beforeSeq, maxMessages: input.maxMessages }, new AbortController().signal);
+        const history = pageMessages(raw.records, { beforeSeq });
+        if (raw.hasMore === true && history.nextBeforeSeq === null) fail('STREAM_PROTOCOL');
+        value = { messages: history.messages, truncated: history.truncated, beforeSeq: history.nextBeforeSeq, hasMore: raw.hasMore === true };
+      }
       else if (method === 'prompt') {
         const req = request({ hostId: owned.hostId, sessionId: input.sessionId, requestId: input.requestId, text: input.text });
         if (!streams.size || admitting || busyRequest) fail('HOST_BUSY');
@@ -90,8 +108,8 @@ process.on('message', async message => {
   if(mode==='real-chat')modelConfig=require('./model-config.cjs').validate(modelConfig);
   const network=require('./model-network.cjs').installModelNetwork(mode==='real-chat'?modelConfig.baseURL:null);
   for (const name of ['home', 'workspace', 'tmp', 'user', 'appdata', 'local']) directory(path.join(root, name), true);
-  runtime = await bootOfficial({ root, nonce, sessionId: owned.sessionId, modelConfig }); modelConfig=undefined; stats = runtime.stats;
+  runtime = await bootOfficial({ root, nonce, sessionId: owned.sessionId, modelConfig, recovery, expectedDigest, expectedJournalDigest, mode }); modelConfig=undefined; stats = runtime.stats;
   if(mode==='real-chat')Object.defineProperty(stats,'modelCalls',{get:()=>network.requests});
   runtime.ctx.on('session/event', (session, event) => { if (session.id === owned.sessionId && event.type === 'turn/end') busyRequest = undefined; }, { global: true });
-  send({ type: 'ready', hostId: owned.hostId, sessions: [owned.sessionId], mode });
+  send({ type: 'ready', hostId: owned.hostId, sessions: [owned.sessionId], mode, recovery: runtime.recovery || null });
 })().catch(e => { send({ type: 'failed', code: code(e) }); process.exitCode = 1; setTimeout(() => process.exit(1), 20); });

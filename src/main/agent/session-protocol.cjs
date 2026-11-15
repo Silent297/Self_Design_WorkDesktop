@@ -1,5 +1,5 @@
 const { fail } = require('./host-storage.cjs');
-const { recentMessages } = require('./recent-messages.cjs');
+const { pageMessages } = require('./history-window.cjs');
 const outcomes = new Set(['completed', 'aborted', 'failed']);
 const outcome = reason => reason?.kind === 'error' ? 'failed' : outcomes.has(reason?.kind) ? reason.kind : null;
 const content = data => (data?.message?.content ?? data?.content ?? []).filter(b => b?.type === 'text').map(b => typeof b.text === 'string' ? b.text : '').join('\n');
@@ -34,11 +34,10 @@ function createNormalizer(sessionId, emit) {
         const e = record.event; if (e?.type === 'turn/start') currentTurn = e.data.turn;
         if (e?.type === 'user/message' && e.data.source?.kind === 'user' && e.data.source.rpcId) { currentRequest = e.data.source.rpcId; turnRequests.set(currentTurn, currentRequest); }
       }
-      const items = (value.records || []).map(r=>r.event).filter(e=>e && (e.type === 'assistant/message' || (e.type === 'user/message' && e.data?.source?.kind === 'user')))
-        .map(e=>({seq:e.seq,role:e.type === 'user/message' ? 'user' : 'assistant',text:content(e.data)}));
-      const history = recentMessages(items);
+      const history = pageMessages(value.records || []);
       if (history.messages.some(m=>m.seq > cursor)) fail('STREAM_PROTOCOL');
-      emit({ type: 'snapshot', sessionId, cursor, ...history }); return;
+      emit({ type: 'snapshot', sessionId, cursor, messages: history.messages, truncated: history.truncated,
+        historyBefore: history.nextBeforeSeq, hasMore: value.hasMore === true }); return;
     }
     if (!initialized) fail('STREAM_PROTOCOL');
     if (value.type === 'event') {

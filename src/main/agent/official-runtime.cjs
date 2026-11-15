@@ -2,8 +2,105 @@
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url');
 const INSTALL = 'D:\\DSHDesktop\\Official';
 const installed = (name, file = 'lib/index.js') => import(pathToFileURL(path.join(INSTALL, 'resources/app.asar/dsh/node_modules/@deepseek-ai', name, file)).href);
+const { MAX_RECOVERY_EVENTS, MAX_RECOVERY_CHARS, summarize, requireRepair, journalDigest } = require('./recovery-summary.cjs');
+const { createRequestJournal } = require('./request-journal.cjs');
+const { owner } = require('./host-storage.cjs');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-async function bootOfficial({ root, nonce, sessionId, modelConfig, validationProbe = false }) {
+const BUSINESS_CLOSERS = new Set(['tool/result', 'step/end', 'turn/end']);
+// session/end-seed is runtime metadata, not a business closer. It may appear
+// before, between or after business events; filtering it must never let a
+// non-seed event bypass the close validation below.
+function validateRepairClosers(appended, openTurn, lastOutcome = 'interrupted') {
+  if (!Array.isArray(appended) || !appended.length || lastOutcome !== 'interrupted') fail('RECOVERY_FAILED');
+  const business = [];
+  for (const event of appended) {
+    if (!event || typeof event !== 'object' || typeof event.type !== 'string') fail('RECOVERY_FAILED');
+    if (event.type !== 'session/end-seed') business.push(event);
+  }
+  if (!business.length || business.some(event => !BUSINESS_CLOSERS.has(event.type))) fail('RECOVERY_FAILED');
+  const turnEnds = business.filter(event => event.type === 'turn/end');
+  if (turnEnds.length !== 1 || business.at(-1).type !== 'turn/end') fail('RECOVERY_FAILED');
+  const end = turnEnds[0];
+  if (end.data?.reason?.kind !== 'interrupted' || end.data?.turn !== openTurn
+    || business.some(event => event.type === 'step/end' && event.data?.turn !== openTurn)) fail('RECOVERY_FAILED');
+  return { business, businessCount: business.length, businessTypes: business.map(event => event.type),
+    finalTypes: appended.map(event => event.type) };
+}
+const READ_CHUNK = 512, EVENT_STATES = new Set(['detached', 'shared-frozen']);
+async function readRawSession(ctx, sessionId, { integrity = true } = {}) {
+  const before = await ctx.sessionPersistence.stat(sessionId);
+  if (!before) fail('RECOVERY_NOT_FOUND');
+  if (Number.isSafeInteger(before.sizeBytes) && before.sizeBytes > MAX_RECOVERY_CHARS) fail('RECOVERY_LIMIT');
+  let handle, stored;
+  try {
+    if (integrity) {
+      // The public read handle intentionally omits the torn-tail metadata. The
+      // installed backend's read-only requireStoredLog exposes it; use it as a
+      // scanner and fail closed when the capability/shape is unavailable.
+      if (typeof ctx.sessionPersistence.requireStoredLog !== 'function') fail('RECOVERY_CORRUPT');
+      stored = await ctx.sessionPersistence.requireStoredLog(sessionId);
+      if (!stored || !Array.isArray(stored.events)) fail('RECOVERY_CORRUPT');
+      if (stored.tornTruncateTo !== undefined && stored.tornTruncateTo !== null) fail('RECOVERY_CORRUPT');
+      if (Array.isArray(stored.recoveredTail) && stored.recoveredTail.length) fail('RECOVERY_CORRUPT');
+      if (stored.events.length > MAX_RECOVERY_EVENTS) fail('RECOVERY_LIMIT');
+    }
+    handle = await ctx.sessionPersistence.open(sessionId, 'read');
+    const events = []; let offset = 0, chars = 0, eventState;
+    for (;;) {
+      const result = await handle.read(offset, READ_CHUNK);
+      if (!result || !Array.isArray(result.events)) {
+        fail('RECOVERY_CORRUPT');
+      }
+      if (!EVENT_STATES.has(result.eventState)) {
+        // The installed backend omits eventState for an empty current log.
+        if (result.events.length === 0 && result.eventState === undefined) eventState = 'detached';
+        else fail('RECOVERY_CORRUPT');
+      } else eventState = result.eventState;
+      if (!result.events.length) break;
+      for (let index = 0; index < result.events.length; index++) {
+        const event = result.events[index];
+        if (!event || event.seq !== offset + index) fail('RECOVERY_CORRUPT');
+        events.push(event);
+        if (events.length > MAX_RECOVERY_EVENTS) fail('RECOVERY_LIMIT');
+        chars += JSON.stringify(event).length;
+        if (chars > MAX_RECOVERY_CHARS) fail('RECOVERY_LIMIT');
+      }
+      offset += result.events.length;
+      if (result.events.length < READ_CHUNK) break;
+    }
+    if (stored && events.length !== stored.events.length) fail('RECOVERY_CHANGED');
+    const after = await ctx.sessionPersistence.stat(sessionId);
+    if (!after || after.revision !== before.revision) fail('RECOVERY_CHANGED');
+    const extra = await handle.read(events.length, 1);
+    if (!extra || !Array.isArray(extra.events) || extra.events.length) fail('RECOVERY_CHANGED');
+    return { events, eventState, revision: after.revision };
+  } catch (error) {
+    if (error?.code && ['RECOVERY_NOT_FOUND', 'RECOVERY_LIMIT', 'RECOVERY_CHANGED', 'RECOVERY_CORRUPT'].includes(error.code)) throw error;
+    fail('HOST_STORAGE_CORRUPT');
+  } finally { try { await handle?.close(); } catch {} }
+}
+function readJournalPending(root, sessionId, mode) {
+  try {
+    const own = owner(root, false, mode);
+    const pending = createRequestJournal(path.join(root, 'requests')).unsettled(own.hostId, sessionId);
+    if (pending.some(item => item.status === 'conflict')) fail('RECOVERY_CORRUPT');
+    return pending;
+  } catch (e) {
+    if (e?.code === 'RECOVERY_CORRUPT') throw e;
+    fail('RECOVERY_CORRUPT');
+  }
+}
+async function inspectRuntimeRecovery(ctx, sessionId, mode = 'synthetic-validation', root = null) {
+  const raw = await readRawSession(ctx, sessionId);
+  const observed = await ctx.sessionQuery.observeSession(sessionId);
+  let summary;
+  try { summary = summarize(raw.events, { inbox: observed.projections?.values?.inbox, eventState: raw.eventState, revision: raw.revision }); }
+  finally { observed[Symbol.dispose](); }
+  const journal = root ? readJournalPending(root, sessionId, mode) : [];
+  return { ...summary, pendingJournal: journal.map(item => ({ requestId: item.requestId, status: item.status,
+    accepted: item.accepted === true, outcome: item.outcome ?? null })) };
+}
+async function bootOfficial({ root, nonce, sessionId, modelConfig, validationProbe = false, recovery = null, expectedDigest = null, expectedJournalDigest = null, mode = 'synthetic-validation' }) {
   if(modelConfig)modelConfig=require('./model-config.cjs').validate(modelConfig);
   require('./runtime-secret.cjs').set(modelConfig?.apiKey);
   const home = path.join(root, 'home'), workspace = path.join(root, 'workspace');
@@ -78,23 +175,74 @@ async function bootOfficial({ root, nonce, sessionId, modelConfig, validationPro
     }
   }
   if(!modelConfig)ctx.llm.registerAdapter(['workbench-validation'], new ValidationAdapter());
-  const exists = await ctx.sessionPersistence.stat(sessionId);
+  let exists;
+  try { exists = await ctx.sessionPersistence.stat(sessionId); }
+  catch (e) { if (recovery && (e?.code === 'ENOENT' || e?.code === 'ENOTDIR')) fail('RECOVERY_NOT_FOUND'); fail('HOST_STORAGE_CORRUPT'); }
+  let createdNew = false;
   if (!exists) {
+    if (recovery) fail('RECOVERY_NOT_FOUND');
     const created = await controller.create({ sessionId, cwd: workspace });
     if (created.sessionId !== sessionId) fail('SESSION_ID_MISMATCH');
+    createdNew = true;
   }
-  // Model selection may activate an existing Agent. Refuse interrupted work first.
+  // Read the durable prefix itself. Cold observations add synthetic closers;
+  // only the raw prefix can distinguish an open tail from an already repaired
+  // interrupted turn. A closed interrupted turn is history, not a write gate.
+  // A just-created session has no stored artifact yet; integrity scanning only
+  // applies to an existing durable log.
+  const raw = await readRawSession(ctx, sessionId, { integrity: !createdNew });
   const initial = await ctx.sessionQuery.observeSession(sessionId);
+  let summary;
   try {
-    const lastStart = [...initial.events].reverse().find(e => e.type === 'turn/start');
-    const lastEnd = [...initial.events].reverse().find(e => e.type === 'turn/end');
-    const inbox = initial.projections?.values?.inbox;
-    // Cold observations include synthetic interruptedTurnClosers. Their mere
-    // presence must not be mistaken for proof that a request really completed.
-    if ((lastStart && (!lastEnd || lastStart.seq > lastEnd.seq)) || lastEnd?.data.reason?.kind === 'interrupted'
-      || (inbox && Object.values(inbox).some(v => Array.isArray(v) && v.length))) fail('HOST_RECOVERY_REQUIRED');
-  } finally { initial[Symbol.dispose](); }
-  await controller.selectModel({ sessionId, provider: modelConfig?'workbench-model':'workbench-validation', model: modelConfig?modelConfig.model:'deterministic' });
-  return { runtime, ctx, controller, stats, toolsBefore, workspace };
+    summary = summarize(raw.events, { inbox: initial.projections?.values?.inbox, eventState: raw.eventState, revision: raw.revision });
+  }
+  finally { initial[Symbol.dispose](); }
+  const route = { provider: modelConfig?'workbench-model':'workbench-validation', model: modelConfig?modelConfig.model:'deterministic' };
+  if (!recovery) {
+    if (summary.unclosed || summary.pendingInbox) fail('HOST_RECOVERY_REQUIRED');
+    await controller.selectModel({ sessionId, ...route });
+    return { runtime, ctx, controller, stats, toolsBefore, workspace, recovery: summary };
+  }
+  if (recovery === 'inspect') return { runtime, ctx, controller, stats, toolsBefore, workspace, recovery: summary };
+  if (recovery !== 'repair' || !/^[a-f0-9]{64}$/.test(expectedDigest || '')) fail('INVALID_RECOVERY');
+  if (summary.digest !== expectedDigest) fail('RECOVERY_CHANGED');
+  if (summary.pendingInbox) fail('RECOVERY_PENDING');
+  if (!summary.unclosed) return { runtime, ctx, controller, stats, toolsBefore, workspace, recovery: { ...summary, repaired: false } };
+  requireRepair(summary);
+  if (!/^[a-f0-9]{64}$/.test(expectedJournalDigest || '')) fail('INVALID_RECOVERY');
+  const guardRaw = await readRawSession(ctx, sessionId);
+  const guardObs = await ctx.sessionQuery.observeSession(sessionId);
+  let guard;
+  try { guard = summarize(guardRaw.events, { inbox: guardObs.projections?.values?.inbox, eventState: guardRaw.eventState, revision: guardRaw.revision }); }
+  finally { guardObs[Symbol.dispose](); }
+  const journal = readJournalPending(root, sessionId, mode);
+  if (guard.digest !== expectedDigest || guard.pendingInbox !== summary.pendingInbox
+    || journalDigest(journal) !== expectedJournalDigest) fail('RECOVERY_CHANGED');
+  try { await controller.resolveAgent(sessionId); }
+  catch { fail('RECOVERY_FAILED'); }
+  const rawAfter = await readRawSession(ctx, sessionId);
+  const after = await ctx.sessionQuery.observeSession(sessionId);
+  let repaired;
+  try { repaired = summarize(rawAfter.events, { inbox: after.projections?.values?.inbox, eventState: rawAfter.eventState, revision: rawAfter.revision }); }
+  finally { after[Symbol.dispose](); }
+  if (repaired.unclosed || repaired.lastOutcome !== 'interrupted' || repaired.eventCount <= summary.eventCount
+    || repaired.pendingInbox !== summary.pendingInbox || stats.modelCalls !== 0 || stats.toolBodies !== 0) fail('RECOVERY_FAILED');
+  const appended = rawAfter.events.slice(summary.eventCount);
+  const tail = validateRepairClosers(appended, summary.openTurn, repaired.lastOutcome);
+  const repairedTypes = tail.businessTypes;
+  await controller.selectModel({ sessionId, ...route });
+  const rawFinal = await readRawSession(ctx, sessionId);
+  const finalObs = await ctx.sessionQuery.observeSession(sessionId);
+  let finalSummary;
+  try { finalSummary = summarize(rawFinal.events, { inbox: finalObs.projections?.values?.inbox, eventState: rawFinal.eventState, revision: rawFinal.revision }); }
+  finally { finalObs[Symbol.dispose](); }
+  const postTypes = rawFinal.events.slice(rawAfter.events.length).map(event => event.type);
+  if (finalSummary.unclosed || finalSummary.lastOutcome !== 'interrupted' || finalSummary.interruptedTurns < 1
+    || finalSummary.pendingInbox !== repaired.pendingInbox
+    || postTypes.some(type => !['session/end-seed'].includes(type))) fail('RECOVERY_FAILED');
+  const finalTypes = rawFinal.events.slice(summary.eventCount).map(event => event.type);
+  return { runtime, ctx, controller, stats, toolsBefore, workspace,
+    recovery: { ...finalSummary, repaired: true, repairedEvents: tail.businessCount, repairedTypes, postRepairTypes: postTypes, finalTypes } };
+
 }
-module.exports = { bootOfficial, installed, INSTALL };
+module.exports = { bootOfficial, inspectRuntimeRecovery, validateRepairClosers, installed, INSTALL };

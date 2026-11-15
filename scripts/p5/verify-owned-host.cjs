@@ -7,7 +7,7 @@ const { createRequestJournal } = require('../../src/main/agent/request-journal.c
 const { createControlledConversation } = require('../../src/main/agent/controlled-conversation.cjs');
 const root = path.resolve(__dirname, '../..'), runDir = path.join(root, '_work/p5', 'owned-host-' + Date.now() + '-' + randomUUID().slice(0, 8));
 fs.mkdirSync(runDir, { recursive: true });
-const files = ['host-worker.cjs', 'host-storage.cjs', 'owned-host.cjs', 'official-runtime.cjs', 'empty-credentials.mjs', 'session-protocol.cjs', 'controlled-conversation.cjs', 'request-journal.cjs'].map(f => 'src/main/agent/' + f).concat(['scripts/p5/verify-owned-host.cjs', 'tests/p5/host-owner-child.cjs']);
+const files = ['host-worker.cjs', 'host-storage.cjs', 'owned-host.cjs', 'official-runtime.cjs', 'recovery-summary.cjs', 'empty-credentials.mjs', 'session-protocol.cjs', 'history-window.cjs', 'controlled-conversation.cjs', 'request-journal.cjs'].map(f => 'src/main/agent/' + f).concat(['scripts/p5/verify-owned-host.cjs', 'tests/p5/host-owner-child.cjs']);
 files.push(...['recent-messages.cjs','model-network.cjs','runtime-secret.cjs','model-config.cjs'].map(f=>'src/main/agent/'+f));
 const hashes = () => Object.fromEntries(files.map(f => [f, createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex')])), sources = hashes();
 const results = []; let host, conversation, failure;
@@ -58,6 +58,30 @@ const wait = async (fn, label) => { const deadline = Date.now() + 12000; while (
     await check('restored-broad-permission-still-cannot-bypass-the-global-tool-guard', async () => {
       await conversation.send({ requestId: 'request-guard-restored', text: '[guard-probe]' }); await wait(() => conversation.snapshot().run === 'completed', 'restored guard turn did not complete');
       const d = await host.diagnostics(); assert.ok(d.blockedTools >= 1); assert.equal(d.toolBodies, 0);
+    });
+    await check('official-bounded-history-reaches-beyond-thirty-and-one-hundred-messages', async () => {
+      for (let i = 0; i < 55; i++) {
+        assert.equal((await conversation.send({ requestId: `request-history-${i}`, text: `history-${i}` })).ok, true);
+        await wait(() => conversation.snapshot().run === 'completed', `history turn ${i} did not complete`);
+      }
+      conversation.dispose(); attach(); assert.equal((await conversation.open(firstSession)).ok, true);
+      const opening = conversation.snapshot(); assert.equal(opening.messages.length, 50); assert.equal(opening.historyHasMore, true);
+      let pages = 0;
+      while (conversation.snapshot().canLoadEarlier && pages < 10) {
+        const result = await conversation.loadEarlier();
+        if (!result.ok) throw Error(`history page ${pages + 1} failed: ${result.error?.code} before=${conversation.snapshot().historyBefore}`);
+        pages++;
+      }
+      const s = conversation.snapshot();
+      assert.ok(pages >= 3, 'expected multiple older pages'); assert.ok(s.messages.length > 100, 'expected more than one hundred rows');
+      assert.equal(s.historyHasMore, false); assert.equal(s.messages.at(-1).text.startsWith('synthetic:'), true);
+      const seqs = s.messages.map(m => m.seq); assert.equal(new Set(seqs).size, seqs.length);
+      assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b));
+      for (let i = 0; i < 55; i++) {
+        assert.equal(s.messages.filter(m => m.role === 'user' && m.text === `history-${i}`).length, 1);
+        assert.equal(s.messages.filter(m => m.role === 'assistant' && m.text === `synthetic: history-${i}`).length, 1);
+      }
+      assert.ok(s.messages.some(m => m.text === 'synthetic: history-0'));
     });
     await check('official-cancel-ends-an-actual-streaming-turn-without-dropping-the-session', async () => {
       await conversation.send({ requestId: 'request-cancel', text: '[slow]' + 'x'.repeat(240) });

@@ -20,6 +20,8 @@
     "test:agent": "node --test tests/p5/*.test.cjs",
     "verify:agent": "node scripts/p5/verify-agent.cjs",
     "verify:owned-host": "node scripts/p5/verify-owned-host.cjs",
+    "verify:recovery": "node scripts/p5/verify-recovery.cjs",
+    "verify:recovery-ui": "node scripts/p5/verify-recovery-ui.cjs",
     "verify:model-protocol": "node scripts/p5/verify-model-protocol.cjs",
     "verify:owned-service": "node scripts/p5/verify-owned-service.cjs",
     "verify:packaged-agent": "node scripts/p5/verify-packaged-agent.cjs",
