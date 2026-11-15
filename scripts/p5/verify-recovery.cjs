@@ -55,7 +55,7 @@ let host, conversation, failure; const results = [];
       host = await startOwnedHost({ root: home, mode: 'synthetic-validation', recovery: 'inspect' });
       assert.equal(host.recovery.state, 'repair-available'); assert.equal(host.recovery.unclosed, true);
       assert.equal(host.recovery.pendingInbox, 0); assert.equal(host.recovery.eventCount > 0, true);
-      assert.deepEqual(await host.diagnostics(), { modelCalls: 0, blockedTools: 0, toolBodies: 0, busy: false, mode: 'synthetic-validation', toolsBefore: [] });
+      assert.deepEqual(await host.diagnostics(), { modelCalls: 0, blockedTools: 0, toolBodies: 0, toolErrors: 0, busy: false, mode: 'synthetic-validation', toolsBefore: [] });
       await host.close();
     });
     await check('stale-confirmation-is-rejected-without-a-write', async () => {
@@ -75,7 +75,7 @@ let host, conversation, failure; const results = [];
       assert.equal(host.recovery.repairedEvents, 2); assert.deepEqual(host.recovery.repairedTypes, ['step/end', 'turn/end']);
       assert.deepEqual(host.recovery.postRepairTypes, []); assert.deepEqual(host.recovery.finalTypes, ['step/end', 'turn/end', 'session/end-seed']);
       assert.equal(host.recovery.repairedTypes.includes('turn/start'), false); assert.equal(host.recovery.repairedTypes.includes('turn/end'), true);
-      assert.deepEqual(await host.diagnostics(), { modelCalls: 0, blockedTools: 0, toolBodies: 0, busy: false, mode: 'synthetic-validation', toolsBefore: [] });
+      assert.deepEqual(await host.diagnostics(), { modelCalls: 0, blockedTools: 0, toolBodies: 0, toolErrors: 0, busy: false, mode: 'synthetic-validation', toolsBefore: [] });
       const repairedCount = host.recovery.eventCount; await host.close();
       const after = await startOwnedHost({ root: home, mode: 'synthetic-validation', recovery: 'inspect' });
       try {

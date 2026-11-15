@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('workbench', {
   ownedAgent: (method,input) => ipcRenderer.invoke('owned-agent:call',method,input),
   modelConfig: (method,input) => ipcRenderer.invoke('model-config:call',method,input),
   realAgent: (method,input) => ipcRenderer.invoke('real-agent:call',method,input),
+  businessTools: (method,input) => ipcRenderer.invoke('business-tools:call',method,input),
   onRealAgentChanged: listener => {
     const handler=(_event,payload)=>listener(payload);ipcRenderer.on('real-agent:changed',handler);
     return ()=>ipcRenderer.removeListener('real-agent:changed',handler);
@@ -25,6 +26,10 @@ contextBridge.exposeInMainWorld('workbench', {
     const handler = (_event,payload) => listener(payload);
     ipcRenderer.on('owned-agent:changed',handler);
     return () => ipcRenderer.removeListener('owned-agent:changed',handler);
+  },
+  onBusinessToolsChanged: listener => {
+    const handler=(_event,payload)=>listener(payload);ipcRenderer.on('business-tools:changed',handler);
+    return ()=>ipcRenderer.removeListener('business-tools:changed',handler);
   },
   onAgentChanged: listener => {
     const handler = (_event,payload) => listener(payload);

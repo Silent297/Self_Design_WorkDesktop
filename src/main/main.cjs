@@ -1,6 +1,8 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path'), { randomUUID } = require('node:crypto');
+const { hash: scopeHash } = require('./agent/host-storage.cjs');
+const { createBusinessTools } = require('./agent/business-tools.cjs');
 const { runSqliteSmoke } = require('./sqlite-smoke.cjs');
 const { createPreferences } = require('./layout-preferences.cjs');
 const { pathToFileURL } = require('node:url');
@@ -97,13 +99,16 @@ function createWindow() {
       }
       return time;
   }
-  const transfer=require('./transfer.cjs').createTransfer({getTime,dialog,parent:win,privateDirectory:app.getPath('userData')});
   const notes=require('./files/desktop-notes.cjs').createDesktopNotes({dialog,parent:win,privateDirectory:app.getPath('userData')});
+  const transfer=require('./transfer.cjs').createTransfer({getTime,dialog,parent:win,privateDirectory:app.getPath('userData')});
+  const toolScope = () => { if (!modelConfig.forWorker()) return 'synthetic'; const { apiKey, ...route } = modelConfig.forWorker(); return scopeHash(JSON.stringify(route)); };
+  const syntheticTools=createBusinessTools({getTime,getNotes:()=>notes.adapter,getScope:()=> 'synthetic',getServiceEpoch:()=>ownedAgent.snapshot().recoveryEpoch,receiptDirectory:path.join(app.getPath('userData'),'business-tool-receipts'),notify:event=>{if(!win.isDestroyed())win.webContents.send('business-tools:changed',event);}});
+  const realTools=createBusinessTools({getTime,getNotes:()=>notes.adapter,getScope:toolScope,getServiceEpoch:()=>realAgent.snapshot().recoveryEpoch,receiptDirectory:path.join(app.getPath('userData'),'business-tool-receipts'),notify:event=>{if(!win.isDestroyed())win.webContents.send('business-tools:changed',event);}});
   const agent=require('./agent/desktop-agent.cjs').createDesktopAgent({changed:data=>{if(!win.isDestroyed())win.webContents.send('agent:changed',data);}});
-  const ownedAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-synthetic-validation'),changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
+  const ownedAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-synthetic-validation'),toolBroker:syntheticTools,changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
   const closeGate=require('./agent/close-gate.cjs').createCloseGate({close:()=>Promise.all([ownedAgent.close(),realAgent.close()]),finished:()=>{if(!win.isDestroyed())win.destroy();},failed:()=>{if(!win.isDestroyed())dialog.showMessageBoxSync(win,{type:'error',message:'会话宿主未能关闭，窗口已保留。请重试关闭并保留当前记录。'});}});
   const modelConfig=require('./agent/model-config.cjs').createModelConfig();
-  const realAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-real-chat'),mode:'real-chat',getModelConfig:()=>modelConfig.forWorker(),changed:data=>{if(!win.isDestroyed())win.webContents.send('real-agent:changed',data);}});
+  const realAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-real-chat'),mode:'real-chat',toolBroker:realTools,getModelConfig:()=>modelConfig.forWorker(),changed:data=>{if(!win.isDestroyed())win.webContents.send('real-agent:changed',data);}});
   const sameRecoveryBoundary=(a,b)=>!!a&&!!b&&['hostId','sessionId','mode','scope','digest','revision','eventState','journalDigest'].every(key=>a[key]===b[key]);
   const recoveryGrants=new Map();
   const pruneGrants=()=>{for(const [nonce,grant] of recoveryGrants)if(grant.expires<=Date.now())recoveryGrants.delete(nonce);};
@@ -182,6 +187,90 @@ function createWindow() {
   ipcMain.handle('notes:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};
     return notes.call(method,input);
+  });
+  const businessError = code => ({ ok:false, error:{ code } });
+  const businessAgent = mode => mode === 'real-chat' ? realAgent : mode === 'synthetic-validation' ? ownedAgent : null;
+  const businessBroker = mode => mode === 'real-chat' ? realTools : mode === 'synthetic-validation' ? syntheticTools : null;
+  const businessContext = mode => {
+    const agent = businessAgent(mode), snapshot = agent?.snapshot();
+    if (!snapshot || snapshot.phase !== 'connected' || !snapshot.selectedSessionId || !snapshot.hostId) return null;
+    return { mode, hostId:snapshot.hostId, sessionId:snapshot.selectedSessionId, serviceEpoch:snapshot.recoveryEpoch };
+  };
+  ipcMain.handle('business-tools:call', async (event, method, input = {}) => {
+    if (!allowed(event) || closeGate.pending) return businessError('PERMISSION_DENIED');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return businessError('INVALID_REQUEST');
+    const mode = input.mode;
+    const broker = businessBroker(mode), agent = businessAgent(mode);
+    if (!broker || !agent) return businessError('INVALID_REQUEST');
+    const context = businessContext(mode);
+    try {
+      if (method === 'status' || method === 'proposals') {
+        if (Object.keys(input).join(',') !== 'mode') return businessError('INVALID_REQUEST');
+        if (!context) return { ok:true, data:method === 'status' ? { granted:false, mode } : { granted:false, proposals:[] } };
+        return { ok:true, data:method === 'status' ? broker.status({ mode, sessionId:context.sessionId })
+          : broker.proposals({ mode, sessionId:context.sessionId }) };
+      }
+      if (method === 'revoke') {
+        if (Object.keys(input).join(',') !== 'mode') return businessError('INVALID_REQUEST');
+        return { ok:true, data:context ? broker.revoke({ mode, sessionId:context.sessionId }) : broker.revokeMode(mode) };
+      }
+      if (method === 'authorize') {
+        if (!['mode', 'semesterId'].includes(Object.keys(input).join(',')) || (input.semesterId !== undefined && typeof input.semesterId !== 'string')) return businessError('INVALID_REQUEST');
+        if (!context) return businessError('DISCONNECTED');
+        const initial = context, initialModelScope = mode === 'real-chat' ? toolScope() : 'synthetic';
+        const snapshotNow = businessAgent(mode)?.snapshot();
+        if (!snapshotNow || ['dispatching', 'sending', 'running', 'canceling', 'unknown'].includes(snapshotNow.conversation?.run)) return businessError('SERVICE_BUSY');
+        const stateSnapshot = () => {
+          const result = getTime().call('snapshot', { today:new Date().toISOString().slice(0,10), sortBy:'priority' });
+          if (!result.ok) throw Object.assign(Error('STORAGE_ERROR'), { code: result.error?.code || 'STORAGE_ERROR' });
+          const state = result.data.state;
+          return { result, state, semester: state?.semester, semesters: result.data.semesters };
+        };
+        let time = stateSnapshot();
+        if (!time.state || !time.semester) return businessError('INVALID_REQUEST');
+        const semesterId = input.semesterId || time.semester.id;
+        if (!semesterId || !time.semesters.some(item => item.id === semesterId) || semesterId !== time.semester.id) return businessError('INVALID_REQUEST');
+        const status = await notes.call('status', {});
+        let notePaths = [];
+        if (status.ok && status.data.connected) {
+          const picked = await dialog.showOpenDialog(win, { defaultPath:status.data.root, title:'选择允许 Agent 读取的笔记文件',
+            buttonLabel:'选择这些文件', properties:['openFile','multiSelections'], filters:[{ name:'Markdown', extensions:['md'] }] });
+          if (!picked.canceled) for (const file of picked.filePaths || []) {
+            const rel = path.relative(status.data.root, file).split(path.sep).join('/');
+            if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !/\.md$/i.test(rel)) return businessError('INVALID_REQUEST');
+            notePaths.push(rel);
+          }
+        }
+        const initialNotes = new Map();
+        if (notePaths.length) {
+          for (const notePath of notePaths) { const read = await notes.call('read', { token:status.data.token, path:notePath }); if (!read.ok) return businessError(read.error?.code || 'AUTHORIZATION_STALE'); initialNotes.set(notePath, read.data.sha256); }
+        }
+        const choice = dialog.showMessageBoxSync(win, { type:'warning', noLink:true, defaultId:1, cancelId:0,
+          buttons:['取消','授权当前范围'], title:'授权 Agent 业务工具',
+          message:'只授权当前自有 Session、当前学期和选定笔记文件的读取与未批准提案。模型不能批准、执行或撤销。',
+          detail:`会话：${initial.sessionId}
+学期：${semesterId}
+日期范围：${time.semester.firstWeekMonday || '未设置'}
+笔记文件：${notePaths.length} 个
+撤销只影响后续工具调用，不会抹除已进入聊天历史的文本。` });
+        if (choice !== 1) return businessError('AUTHORIZATION_CANCELLED');
+        const afterContext = businessContext(mode), afterTime = stateSnapshot(), afterNotes = await notes.call('status', {});
+        if (!afterContext || afterContext.hostId !== initial.hostId || afterContext.sessionId !== initial.sessionId
+          || afterContext.serviceEpoch !== initial.serviceEpoch || afterTime.semester?.id !== semesterId
+          || afterTime.state.revision !== time.state.revision || afterTime.semester.firstWeekMonday !== time.semester.firstWeekMonday
+          || (mode === 'real-chat' ? toolScope() : 'synthetic') !== initialModelScope
+          || !afterNotes.ok || JSON.stringify(afterNotes.data) !== JSON.stringify(status.data)) return businessError('AUTHORIZATION_STALE');
+        if (notePaths.length) {
+          if (!afterNotes.data.connected) return businessError('AUTHORIZATION_STALE');
+          for (const notePath of notePaths) { const read = await notes.call('read', { token:afterNotes.data.token, path:notePath }); if (!read.ok || read.data.sha256 !== initialNotes.get(notePath)) return businessError('AUTHORIZATION_STALE'); }
+        }
+        const grant = await broker.authorize({ ...afterContext, semesterId, from:time.semester.firstWeekMonday || undefined,
+          to:time.semester.firstWeekMonday ? new Date(new Date(`${time.semester.firstWeekMonday}T00:00:00Z`).getTime() + Math.max(1,time.semester.totalWeeks || 1) * 7 * 86400000 - 86400000).toISOString().slice(0,10) : undefined,
+          notePaths, modelScope: initialModelScope });
+        return { ok:true, data:{ grant } };
+      }
+      return businessError('INVALID_REQUEST');
+    } catch (error) { return businessError(error?.code || 'TOOL_ERROR'); }
   });
   win.on('close',event=>{
     event.preventDefault();

@@ -158,6 +158,13 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .owned-recovery p { margin:0; }
 .owned-recovery-preview { margin:0; max-height:180px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.45 ui-monospace,Consolas,monospace; }
 .owned-recovery button { align-self:flex-start; white-space:normal; overflow-wrap:anywhere; }
+.owned-authorization{margin:8px 0;padding:8px;border:1px solid #d8e0e6;border-radius:8px;background:#f8fafb;display:flex;flex-direction:column;gap:6px}
+.owned-auth-status{margin:0;font-size:11px;line-height:1.45;color:#566770;overflow-wrap:anywhere}
+.owned-authorization button{align-self:flex-start;white-space:normal;overflow-wrap:anywhere}
+.owned-proposals{display:flex;flex-direction:column;gap:5px}
+.owned-proposal{padding:6px;border:1px solid #e1e7ec;border-radius:6px;background:#fff;font-size:11px;overflow-wrap:anywhere}
+.owned-proposal strong,.owned-proposal p,.owned-proposal small{display:block;margin:0 0 3px}
+.owned-proposal small,.owned-proposal-empty{font-size:10px;color:#7a878e}
 .owned-recovery:empty { display:none; }
 .owned-session-hint { margin:10px 0 0; font-size:10px; line-height:1.5; color:#8b9499; overflow-wrap:anywhere; }
 .owned-session-title { display:block; box-sizing:border-box; width:100%; margin:6px 0; }
@@ -184,7 +191,7 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
  #home { padding: 36px 18px; } .home-heading { align-items: start; } h1 { font-size: 24px; } .module-entry { gap: 12px; padding: 18px 14px; min-height: 120px; } .module-icon { width: 42px; height: 42px; }
  .module-entry strong { font-size: 17px; } .module-entry small { font-size: 11px; } #workspace, body:has(#notice:not(:empty)) #workspace { height: auto; min-height: 0; }
  #panels, #panels[data-mode="split"] { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; } #left-slot, #top-slot, #bottom-slot { height: 300px; } #right-slot { display: flex; flex-direction: column; gap: 12px; }
- #right-slot.two { display: flex; } .divider { display: none; } .workspace-toolbar { padding: 10px 12px; }
+ #right-slot.two { display: flex; } #right-slot .module-panel { min-height:150px; } .divider { display: none; } .workspace-toolbar { padding: 10px 12px; }
  .agent-body .session-sidebar { width: 110px; padding: 8px; }
 }
 .notes-body { display:flex; flex-direction:column; min-height:0; overflow:hidden; }

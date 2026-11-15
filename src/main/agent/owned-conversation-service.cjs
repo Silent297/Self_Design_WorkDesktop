@@ -6,7 +6,7 @@ const { createControlledConversation } = require('./controlled-conversation.cjs'
 const { journalDigest } = require('./recovery-summary.cjs');
 const error = code => ({ ok: false, error: { code } });
 const noncePattern = /^[a-f0-9-]{36}$/;
-function createOwnedConversationService({ root, changed = () => {}, startHost = startOwnedHost, mode = 'synthetic-validation', getModelConfig, scopedRoot = false }) {
+function createOwnedConversationService({ root, changed = () => {}, startHost = startOwnedHost, mode = 'synthetic-validation', getModelConfig, scopedRoot = false, toolBroker = null }) {
   root = path.resolve(root);
   let host, core, starting, closing, streamedRequest, recoverySummary = null, inspectingRecovery = false;
   let phase = 'disconnected', lastError = null, recoveryEpoch = 0;
@@ -84,6 +84,7 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
     return current.requestId;
   }
   async function cleanup() {
+    try { toolBroker?.revokeMode?.(mode); } catch {}
     core?.dispose(); core = undefined;
     const old = host; host = undefined; streamedRequest = undefined;
     if (old) await old.close();
@@ -97,7 +98,9 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
       starting = (async () => {
         try {
           const { hostRoot, modelConfig, scope } = hostScope();
-          host = await startHost({ root:hostRoot, mode: input.mode, ...(modelConfig?{modelConfig}:{}) });
+          host = await startHost({ root:hostRoot, mode: input.mode, ...(modelConfig?{modelConfig}:{}),
+            onClosed: () => { if (!closing) { try { toolBroker?.revokeMode?.(mode); } catch {} core?.dispose(); core = undefined; phase = 'disconnected'; lastError = 'HOST_DISCONNECTED'; publish(); } },
+            ...(toolBroker ? { tools: toolBroker.definitions, toolExecutor: context => toolBroker.execute(context, context.name, context.input) } : {}) });
           if (closing) return error('SERVICE_CLOSING');
           core = createControlledConversation({ host, journal: createRequestJournal(path.join(hostRoot, 'requests')),
             changed(state) { if (state.liveText) streamedRequest = state.requestId; publish(); } });

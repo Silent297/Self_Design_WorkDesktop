@@ -9,11 +9,12 @@ const codes = new Set(['INVALID_REQUEST','INVALID_SESSION','INVALID_MODEL_CONFIG
   'HOST_STORAGE_UNSAFE','HOST_STORAGE_CORRUPT','HOST_STORAGE_UNMANAGED','MODEL_CONFIG_CHANGED',
   'RECOVERY_NOT_FOUND','RECOVERY_LIMIT','RECOVERY_CHANGED','RECOVERY_CORRUPT','RECOVERY_PENDING','RECOVERY_NOT_NEEDED',
   'RECOVERY_FAILED','REQUEST_ABANDONED']);
-function createSessionDesktop({ root, mode = 'synthetic-validation', getModelConfig, changed = () => {}, desktopFactory = createOwnedDesktop }) {
+function createSessionDesktop({ root, mode = 'synthetic-validation', getModelConfig, changed = () => {}, desktopFactory = createOwnedDesktop, toolBroker = null }) {
   root = path.resolve(root);
   let current, catalog, scope, selected = null, list = [], transition, closing, epoch = 0, lastError = null;
   const scopeMatches = () => { try { if (mode !== 'real-chat') return true; const { apiKey, ...route } = validate(getModelConfig?.()); return scope === hash(JSON.stringify(route)); } catch { return false; } };
   const canSelect = () => !!catalog && scopeMatches() && !transition && !closing && (!current?.snapshot().conversation || current.snapshot().conversation.canSend);
+  const dropToolGrants = () => { try { toolBroker?.revokeMode?.(mode); } catch {} };
   const snapshot = () => ({ ...(current?.snapshot() || { mode, phase: 'disconnected', error: null, hostId: null, sessions: [], conversation: null }),
     ...(closing ? { phase: 'closing' } : transition ? { phase: 'connecting' } : {}),
     sessionList: list.map(r => ({ ...r })), selectedSessionId: selected, canSelectSession: canSelect(), sessionError: lastError });
@@ -26,7 +27,7 @@ function createSessionDesktop({ root, mode = 'synthetic-validation', getModelCon
     if (closing) return error('SERVICE_CLOSING');
     if (!scopeMatches()) throw Object.assign(Error('MODEL_CONFIG_CHANGED'), { code: 'MODEL_CONFIG_CHANGED' });
     selected = id;
-    current = desktopFactory({ root: target, mode, getModelConfig, scopedRoot: true,
+    current = desktopFactory({ root: target, mode, getModelConfig, scopedRoot: true, toolBroker,
       changed: () => { if (generation === epoch) publish(); } });
     const result = await current.call('connect', { mode });
     return result;
@@ -39,7 +40,7 @@ function createSessionDesktop({ root, mode = 'synthetic-validation', getModelCon
   }
   async function close() {
     if (closing) return closing;
-    closing = Promise.resolve().then(async () => { if (transition) await transition; ++epoch; await current?.close(); });
+    closing = Promise.resolve().then(async () => { if (transition) await transition; dropToolGrants(); ++epoch; await current?.close(); });
     publish();
     try { await closing; } finally { closing = undefined; publish(); }
   }
@@ -65,6 +66,7 @@ function createSessionDesktop({ root, mode = 'synthetic-validation', getModelCon
         if (!canSelect()) result = error('SERVICE_BUSY');
         else if (method === 'selectSession' && (Object.keys(input).join(',') !== 'sessionId' || !list.some(r => r.id === input.sessionId))) result = error('INVALID_SESSION');
         else result = await operate(async () => {
+          dropToolGrants();
           let id = input.sessionId;
           if (method === 'createSession') { id = catalog.create(input).id; list = catalog.list(); }
           if (id === selected && current?.snapshot().phase === 'connected') return { ok: true };

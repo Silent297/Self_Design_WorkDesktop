@@ -4,6 +4,7 @@
 // rendering. Connections are always explicit; status merely reads a snapshot.
 export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}) {
   const api = (method, input) => real ? window.workbench.realAgent(method, input) : window.workbench.ownedAgent(method, input);
+  const toolApi = (method, input) => window.workbench.businessTools(method, { ...input, mode: real ? 'real-chat' : 'synthetic-validation' });
   const label = real ? '模型' : '合成';
   panel.innerHTML = `<aside class="session-sidebar">
     <h3>${real ? '模型会话' : '验证会话'}</h3>
@@ -22,6 +23,12 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       ? '先在模型配置中填写 HTTPS 接口和密钥。发送会把本会话上下文传给所选接口，可能产生费用；普通工具全部禁用。'
       : '本地合成模型，用于验证对话功能；不会调用真实模型或读取原 DSH 会话。'}</p>
     <p role="status" class="owned-status"></p>
+    <section class="owned-authorization" aria-label="业务工具授权">
+      <p class="owned-auth-status">业务工具：未授权，默认不能读取待办、课程、日程或笔记。</p>
+      <button data-owned="authorizeTools">授权业务读取与提案</button>
+      <button data-owned="revokeTools">撤销授权</button>
+      <div class="owned-proposals"></div>
+    </section>
     <div class="owned-recovery" role="region" aria-label="会话恢复"></div>
     <p class="owned-session"></p>
     <div class="owned-history-tools">
@@ -37,7 +44,7 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
   </section>`;
   const q = selector => panel.querySelector(selector);
   const textarea = q('textarea');
-  let state, busy = false, message = '', request, draftSession = 'unconnected', createIntent, scrollAnchor = null;
+  let state, business, busy = false, message = '', request, draftSession = 'unconnected', createIntent, scrollAnchor = null;
   const drafts = new Map();
   function render(next) {
     if (next) state = next;
@@ -58,6 +65,32 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     const c = state?.conversation;
     q('.owned-status').textContent = message || `${real ? '所选模型' : '合成模型'} · ${state?.phase || 'disconnected'} · ${c?.run || 'idle'}${c?.error ? ' · ' + c.error : ''}`;
     q('.owned-session').textContent = state?.selectedSessionId || state?.sessions?.[0] || (real ? '尚未连接模型会话' : '尚未连接合成会话');
+    const auth = q('.owned-auth-status');
+    if (!auth) { /* older panel shape */ }
+    else if (business?.granted) {
+      auth.textContent = `业务工具：已授权 · 学期 ${business.semesterId?.slice(0,8) || '—'} · ${business.from || '—'} 至 ${business.to || '—'} · 笔记 ${business.noteCount || 0} 个。模型只能读取和创建未批准提案，不能批准/执行/撤销。`;
+      q('[data-owned="authorizeTools"]').textContent = '重新授权当前范围';
+    } else {
+      auth.textContent = '业务工具：未授权，默认不能读取待办、课程、日程或笔记。';
+      q('[data-owned="authorizeTools"]').textContent = '授权业务读取与提案';
+    }
+    q('[data-owned="authorizeTools"]').disabled = busy || state?.phase !== 'connected';
+    q('[data-owned="revokeTools"]').disabled = busy || !business?.granted;
+    const proposals = q('.owned-proposals'); proposals.replaceChildren();
+    for (const proposal of business?.proposals || []) {
+      const card = document.createElement('article'); card.className = 'owned-proposal';
+      const title = document.createElement('strong'); title.textContent = `未批准提案 ${String(proposal.id).slice(0,8)} · rev ${proposal.revision}`;
+      const summary = document.createElement('p'); summary.textContent = proposal.preview?.summary || '等待审核的提案预览';
+      const stateLine = document.createElement('small');
+      const stale = proposal.stale || proposal.baseRevisionStale || proposal.requiresRevalidation;
+      stateLine.textContent = stale
+        ? `基础数据已变化，需重新核对并修订。提案基线 rev ${proposal.baseRevision ?? '—'}，当前 rev ${proposal.currentRevision ?? '—'}；这不会让旧草案自动生效。仅提案元数据，批准、执行与撤销在后续阶段提供。`
+        : '仅提案元数据；不会写入业务数据或笔记正文。批准、执行与撤销在后续阶段提供。';
+      card.append(title, summary, stateLine); proposals.append(card);
+    }
+    if (business?.granted && !(business?.proposals || []).length) {
+      const empty = document.createElement('p'); empty.className = 'owned-proposal-empty'; empty.textContent = '当前没有未批准提案。'; proposals.append(empty);
+    }
     const recovery = q('.owned-recovery'); recovery.replaceChildren();
     const addRecovery = (tag, text, props = {}) => { const node = document.createElement(tag); node.textContent = text; Object.assign(node, props); recovery.append(node); return node; };
     const note = state?.recovery;
@@ -136,7 +169,24 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     q('[data-owned="reconcile"]').disabled = busy || !c?.requestId || c.status !== 'ready';
     try { changed(state); } catch {}
   }
+  async function refreshBusiness() {
+    if (!window.workbench?.businessTools) return;
+    const result = await toolApi('status');
+    if (result?.ok) business = result.data;
+    if (business?.granted) { const list = await toolApi('proposals'); if (list?.ok) business = { ...business, proposals: list.data.proposals || [] }; }
+    if (state) render();
+  }
   async function call(method, input = {}, options = {}) {
+    if (method === 'authorizeTools' || method === 'revokeTools') {
+      busy = true; message = ''; render();
+      try {
+        const result = await toolApi(method === 'authorizeTools' ? 'authorize' : 'revoke');
+        if (!result.ok) message = `授权操作未完成：${result.error.code}。`;
+        else { business = result.data.grant || business; await refreshBusiness(); }
+      } catch { message = '业务授权服务不可用。'; }
+      finally { busy = false; render(); }
+      return;
+    }
     if (options.preserveScroll) {
       const history = q('.owned-history');
       scrollAnchor = { top: history.scrollTop, height: history.scrollHeight };
@@ -169,9 +219,14 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     else if (action === 'repairRecovery') void call('repairRecovery');
     else if (action === 'reconnectRecovery') void call('connect', { mode: real ? 'real-chat' : 'synthetic-validation' });
     else if (action === 'abandon' && state?.conversation?.requestId) void call('abandon');
+    else if (action === 'authorizeTools') void call('authorizeTools');
+    else if (action === 'revokeTools') void call('revokeTools');
     else if (['disconnect', 'cancel', 'reconcile'].includes(action)) void call(action);
   });
   (real ? window.workbench?.onRealAgentChanged : window.workbench?.onOwnedAgentChanged)?.(next => render(next));
+  window.workbench?.onBusinessToolsChanged?.(() => { void refreshBusiness(); });
+  window.workbench?.onTimeChanged?.(() => { if (business?.granted) void refreshBusiness(); });
   render();
   if (real ? window.workbench?.realAgent : window.workbench?.ownedAgent) void call('status');
+  void refreshBusiness();
 }

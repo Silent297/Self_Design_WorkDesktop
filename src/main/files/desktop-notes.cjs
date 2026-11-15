@@ -76,7 +76,15 @@ function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
    return {matches,truncated,skipped,visited};
   },
  };
- return {get dirty(){return dirty;},get busy(){return busy;},discard(){if(connection&&draftPath)connection.drafts.drop(draftPath);dirty=false;},dispose(){disposed=true;connection=null;},async call(method,input){
+ const adapter=Object.freeze({
+  get roots(){connected({token:connection?.token});return connection.notes.roots;},
+  read(input){connected({token:connection?.token});return connection.notes.read(input);},
+  scope(input,grants){connected({token:connection?.token});return connection.notes.scope(input,grants);},
+  prepare(input){connected({token:connection?.token});return connection.notes.prepare(input);},
+  preview(change){connected({token:connection?.token});return connection.notes.preview(change);},
+  list(input,grants){connected({token:connection?.token});return connection.notes.list(input,grants);},
+});
+return {adapter,get dirty(){return dirty;},get busy(){return busy;},discard(){if(connection&&draftPath)connection.drafts.drop(draftPath);dirty=false;},dispose(){disposed=true;connection=null;},async call(method,input){
   try{check(!disposed,'笔记服务已关闭');check(typeof method==='string'&&Object.hasOwn(methods,method),'Unsupported notes method');
    check(Buffer.byteLength(JSON.stringify(input)??'')<=16*1024*1024,'Notes payload too large');
    if(busy)fail('CONFLICT','笔记操作尚未结束，请稍后重试');busy=true;

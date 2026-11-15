@@ -7,6 +7,31 @@ const { createRequestJournal } = require('./request-journal.cjs');
 const { owner } = require('./host-storage.cjs');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const BUSINESS_CLOSERS = new Set(['tool/result', 'step/end', 'turn/end']);
+function validateToolInput(definition, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) fail('VALIDATION_ERROR');
+  const properties = definition.parameters.properties || {};
+  for (const key of Object.keys(input)) if (!Object.hasOwn(properties, key)) fail('VALIDATION_ERROR');
+  for (const key of definition.parameters.required || []) if (!Object.hasOwn(input, key)) fail('VALIDATION_ERROR');
+  for (const [key, value] of Object.entries(input)) {
+    const rule = properties[key];
+    if (!rule) continue;
+    if (rule.type === 'string' && typeof value !== 'string') fail('VALIDATION_ERROR');
+    if (rule.type === 'integer' && !Number.isSafeInteger(value)) fail('VALIDATION_ERROR');
+    if (rule.type === 'array' && !Array.isArray(value)) fail('VALIDATION_ERROR');
+    if (rule.type === 'object' && (!value || typeof value !== 'object' || Array.isArray(value))) fail('VALIDATION_ERROR');
+    if (rule.enum && !rule.enum.includes(value)) fail('VALIDATION_ERROR');
+    if (rule.maxLength && typeof value === 'string' && value.length > rule.maxLength) fail('VALIDATION_ERROR');
+    if (rule.maxItems && Array.isArray(value) && value.length > rule.maxItems) fail('VALIDATION_ERROR');
+  }
+}
+function checkTools(tools, executor) {
+  if (!Array.isArray(tools) || tools.length > 16 || typeof executor !== 'function') fail('HOST_SERVICES_MISSING');
+  const names = new Set();
+  for (const item of tools) {
+    if (!item || !/^[a-z][a-z0-9_]{2,63}$/.test(item.name || '') || names.has(item.name) || !item.parameters || !item.output) fail('HOST_SERVICES_MISSING');
+    names.add(item.name);
+  }
+}
 // session/end-seed is runtime metadata, not a business closer. It may appear
 // before, between or after business events; filtering it must never let a
 // non-seed event bypass the close validation below.
@@ -100,7 +125,7 @@ async function inspectRuntimeRecovery(ctx, sessionId, mode = 'synthetic-validati
   return { ...summary, pendingJournal: journal.map(item => ({ requestId: item.requestId, status: item.status,
     accepted: item.accepted === true, outcome: item.outcome ?? null })) };
 }
-async function bootOfficial({ root, nonce, sessionId, modelConfig, validationProbe = false, recovery = null, expectedDigest = null, expectedJournalDigest = null, mode = 'synthetic-validation' }) {
+async function bootOfficial({ root, nonce, sessionId, modelConfig, validationProbe = false, recovery = null, expectedDigest = null, expectedJournalDigest = null, mode = 'synthetic-validation', tools = [], toolExecutor = null }) {
   if(modelConfig)modelConfig=require('./model-config.cjs').validate(modelConfig);
   require('./runtime-secret.cjs').set(modelConfig?.apiKey);
   const home = path.join(root, 'home'), workspace = path.join(root, 'workspace');
@@ -138,14 +163,35 @@ async function bootOfficial({ root, nonce, sessionId, modelConfig, validationPro
     resolvedProfile: { profile, installAnchor: boot.INSTALL_ANCHOR } });
   const ctx = runtime.ctx, controller = ctx.sessionController;
   if (!controller || !ctx.tools || !ctx.llm) fail('HOST_SERVICES_MISSING');
-  const stats = { modelCalls: 0, blockedTools: 0, toolBodies: 0 };
-  ctx.tools.guard(() => { stats.blockedTools++; return 'Workbench denies ordinary tools'; });
+  const stats = { modelCalls: 0, blockedTools: 0, toolBodies: 0, toolErrors: 0 };
   const toolsBefore = ctx.tools.schemas().map(tool => tool.name);
   if (toolsBefore.length) fail('HOST_TOOLS_PRESENT');
-  if (!modelConfig || validationProbe) ctx.tools.register({ name: 'workbench_guard_probe', description: 'Validation-only counter, denied by the global guard',
-    parameters: { type: 'object', properties: {}, additionalProperties: false },
-    output: { schema: { type: 'object', properties: {} }, render: () => [] },
-    async execute() { stats.toolBodies++; return {}; } });
+  if (tools.length) {
+    // The fixed registry itself is the allowlist. No generic fs/shell/network
+    // tool is loaded; every execution is brokered through the main process.
+    checkTools(tools, toolExecutor);
+    const allowedNames = new Set(tools.map(item => item.name));
+    ctx.tools.guard(execution => { if (allowedNames.has(execution.name)) return undefined; stats.blockedTools++; return 'Workbench denies tools outside the fixed allowlist'; });
+    for (const definition of tools) ctx.tools.register({
+      name: definition.name, description: definition.description, parameters: definition.parameters,
+      output: { ...definition.output, render: definition.output.render || (() => []) },
+      async execute(input, execution) { try { validateToolInput(definition, input); stats.toolBodies++; return await toolExecutor(definition.name, input, execution); } catch (error) { stats.toolErrors++; throw error; } },
+    });
+    const schemas = ctx.tools.schemas();
+    const registered = schemas.map(tool => tool.name).sort();
+    if (JSON.stringify(registered) !== JSON.stringify([...allowedNames].sort())) fail('HOST_TOOLS_PRESENT');
+    for (const definition of tools) {
+      const actual = schemas.find(tool => tool.name === definition.name);
+      if (!actual || !Array.isArray(actual.parameters?.required)
+        || JSON.stringify([...actual.parameters.required].sort()) !== JSON.stringify([...definition.parameters.required].sort())) fail('HOST_SERVICES_MISSING');
+    }
+  } else {
+    ctx.tools.guard(() => { stats.blockedTools++; return 'Workbench denies ordinary tools'; });
+    if (!modelConfig || validationProbe) ctx.tools.register({ name: 'workbench_guard_probe', description: 'Validation-only counter, denied by the global guard',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      output: { schema: { type: 'object', properties: {} }, render: () => [] },
+      async execute() { stats.toolBodies++; return {}; } });
+  }
   const { LlmAdapter } = await installed('dsh-llm');
   class ValidationAdapter extends LlmAdapter {
     async listModels() { return [{ provider: 'workbench-validation', id: 'deterministic', name: 'Synthetic validation model', contextWindow: 32768 }]; }
@@ -154,6 +200,17 @@ async function bootOfficial({ root, nonce, sessionId, modelConfig, validationPro
       const userMessages = options.messages.filter(m => m.role === 'user' && m.source?.kind === 'user');
       const text = userMessages.at(-1)?.content.filter(b => b.type === 'text').map(b => b.text).join('') || '';
       const toolAnswered = options.messages.at(-1)?.role === 'tool';
+      if (tools.length && !toolAnswered) {
+        const match = text.match(/\[tool:([a-z][a-z0-9_]{2,63})\](?:\s*(\{[^]*\}))?/);
+        if (match) {
+          let argumentsText = '{}';
+          try { argumentsText = JSON.stringify(match[2] ? JSON.parse(match[2]) : {}); }
+          catch { argumentsText = '{}'; }
+          yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+          yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'synthetic-tool-' + stats.modelCalls, name: match[1], arguments: argumentsText } };
+          yield { type: 'finish', reason: { kind: 'tool-calls' } }; return;
+        }
+      }
       if (text.includes('[guard-probe]') && !toolAnswered) {
         yield { type: 'block-start', index: 0, blockType: 'tool-call' };
         yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'probe-call-' + stats.modelCalls, name: 'workbench_guard_probe', arguments: '{}' } };

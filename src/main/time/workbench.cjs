@@ -813,6 +813,13 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
         object(input, ['id']);
         return proposalView(owned(input.id));
       }),
+      // Main-process-only projection for a Session's durable pending draft.
+      // It never exposes file proposal previews and is scoped to the granted
+      // semester; the model tool surface does not expose this method.
+      listProposals: reading(() => store.db.prepare(
+        "SELECT * FROM proposals WHERE session_id=? AND semester_id=? AND status='pending' ORDER BY created_at DESC LIMIT 100"
+      ).all(sessionId, [...grants][0]).filter(row => fileChanges(row).length === 0).map(baseProposalView)),
+
       notes: Object.freeze({
         read: reading(input => {
           object(input, ['path']);

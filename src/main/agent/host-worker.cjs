@@ -14,9 +14,10 @@ const codes = new Set(['HOST_BUSY', 'HOST_LOCKED', 'HOST_RECOVERY_REQUIRED', 'HO
   'HOST_SERVICES_MISSING', 'HOST_TOOLS_PRESENT', 'HOST_NETWORK_DENIED', 'HOST_CONFIGURATION_DENIED', 'INVALID_REQUEST', 'INVALID_SESSION', 'HISTORY_LIMIT',
   'STREAM_PROTOCOL', 'STREAM_GAP', 'STREAM_REQUEST_AMBIGUOUS', 'STREAM_OUTCOME_UNKNOWN', 'PERMISSION_DENIED', 'DISCONNECTED',
   'RECOVERY_NOT_FOUND', 'RECOVERY_LIMIT', 'RECOVERY_CHANGED', 'RECOVERY_CORRUPT', 'RECOVERY_PENDING', 'RECOVERY_NOT_NEEDED',
-  'RECOVERY_FAILED', 'INVALID_RECOVERY', 'REQUEST_ABANDONED']);
+  'RECOVERY_FAILED', 'INVALID_RECOVERY', 'REQUEST_ABANDONED', 'CANCELLED', 'TIMEOUT']);
 const code = e => codes.has(e?.code) ? e.code : 'HOST_ERROR';
-let owned, runtime, lock, stopping = false, admitting = false, busyRequest, stats = {}, streams = new Map();
+let owned, runtime, lock, stopping = false, admitting = false, busyRequest, stats = {}, streams = new Map(), toolSpecs = [];
+const toolPending = new Map();
 let initialize;const initialized=new Promise(resolve=>{initialize=resolve;});
 function valid() { if (stopping || owner(root,false,mode).hostId !== owned.hostId) fail('DISCONNECTED'); }
 async function events() {
@@ -28,6 +29,7 @@ async function events() {
 async function stop() {
   if (stopping) return; stopping = true;
   for (const stream of streams.values()) stream.abort(); streams.clear();
+  for (const [id,pending] of toolPending) { toolPending.delete(id); clearTimeout(pending.timer); pending.signal?.removeEventListener?.('abort', pending.onAbort); pending.reject(Object.assign(new Error('CANCELLED'),{code:'CANCELLED'})); }
   try {
     const agent = runtime?.ctx.agents.get(owned.sessionId);
     if (agent) { agent.cancel({ kind: 'user' }, { keepInbox: true }); await agent.whenIdle(); await runtime.ctx.sessions.flush(agent.session); }
@@ -37,7 +39,9 @@ async function stop() {
 process.on('disconnect', () => { void stop(); });
 process.on('message', async message => {
   if (message?.nonce !== nonce) return;
-  if(message.type==='initialize'&&initialize){const resolve=initialize;initialize=null;resolve(message.modelConfig);return;}
+  if(message.type==='initialize'&&initialize){const resolve=initialize;initialize=null;resolve({modelConfig:message.modelConfig,tools:Array.isArray(message.tools)?message.tools:[]});return;}
+  if (message.type === 'tool-reply') { const pending=toolPending.get(message.id); if(!pending)return; toolPending.delete(message.id); clearTimeout(pending.timer); pending.signal?.removeEventListener?.('abort', pending.onAbort); if(message.ok===true)pending.resolve(message.value); else pending.reject(Object.assign(new Error(code({code:message.code})),{code:code({code:message.code})})); return; }
+  if (message.type === 'tool-cancel') { const pending=toolPending.get(message.id); if(!pending)return; toolPending.delete(message.id); clearTimeout(pending.timer); pending.signal?.removeEventListener?.('abort', pending.onAbort); pending.reject(Object.assign(new Error('CANCELLED'),{code:'CANCELLED'})); return; }
   if (message.type === 'stop') { void stop(); return; }
   const { id, method, input = {} } = message;
   try {
@@ -104,11 +108,38 @@ process.on('message', async message => {
   // The named pipe is an OS lifetime lock only; commands use inherited private
   // IPC. Real chat permits only the configured Chat Completions destination.
   send({type:'initialize-request'});
-  let modelConfig=await initialized;
+  const init=await initialized; let modelConfig=init.modelConfig; toolSpecs=init.tools;
   if(mode==='real-chat')modelConfig=require('./model-config.cjs').validate(modelConfig);
   const network=require('./model-network.cjs').installModelNetwork(mode==='real-chat'?modelConfig.baseURL:null);
   for (const name of ['home', 'workspace', 'tmp', 'user', 'appdata', 'local']) directory(path.join(root, name), true);
-  runtime = await bootOfficial({ root, nonce, sessionId: owned.sessionId, modelConfig, recovery, expectedDigest, expectedJournalDigest, mode }); modelConfig=undefined; stats = runtime.stats;
+  runtime = await bootOfficial({ root, nonce, sessionId: owned.sessionId, modelConfig, recovery, expectedDigest, expectedJournalDigest, mode,
+    tools: recovery ? [] : toolSpecs, toolExecutor: async (name, input, execution = {}) => {
+      if (stopping || !process.connected) fail('DISCONNECTED');
+      if (toolPending.size >= 16) fail('HOST_BUSY');
+      if (execution.signal?.aborted) fail('CANCELLED');
+      const id = require('node:crypto').randomUUID();
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          const pending = toolPending.get(id); if (!pending) return;
+          toolPending.delete(id); pending.signal?.removeEventListener?.('abort', pending.onAbort);
+          send({ type: 'tool-cancel', id });
+          reject(Object.assign(new Error('TIMEOUT'), { code: 'TIMEOUT' }));
+        }, 30000);
+        const onAbort = () => {
+          const pending = toolPending.get(id); if (!pending) return;
+          toolPending.delete(id); clearTimeout(timer); pending.signal?.removeEventListener?.('abort', onAbort);
+          send({ type: 'tool-cancel', id });
+          reject(Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' }));
+        };
+        const pending = { resolve, reject, timer, onAbort, signal: execution.signal };
+        toolPending.set(id, pending);
+        execution.signal?.addEventListener?.('abort', onAbort, { once: true });
+        send({ type: 'tool-request', id, name, input,
+          callId: typeof execution.callId === 'string' ? execution.callId : null,
+          rootCallId: typeof execution.rootCallId === 'string' ? execution.rootCallId : null,
+          requestId: busyRequest || null });
+      });
+    } }); modelConfig=undefined; stats = runtime.stats;
   if(mode==='real-chat')Object.defineProperty(stats,'modelCalls',{get:()=>network.requests});
   runtime.ctx.on('session/event', (session, event) => { if (session.id === owned.sessionId && event.type === 'turn/end') busyRequest = undefined; }, { global: true });
   send({ type: 'ready', hostId: owned.hostId, sessions: [owned.sessionId], mode, recovery: runtime.recovery || null });

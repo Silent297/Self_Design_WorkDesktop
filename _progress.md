@@ -17,7 +17,19 @@
 - [x] journal/abandon：unknown 不因修复变成完成；service 独立预检损坏/半写/conflict，native 后再次校验；只追加 abandoned 处置记录，旧 requestId 返回 `REQUEST_ABANDONED`，新消息使用新 ID；inflight 与 dispatch 互斥；service abandon 校验 scope，拒绝 `inspectingRecovery`，await 后重验 epoch/inspecting/host/session，controlled abandon 拒绝 dispatching/inspecting/canceling/cancelTransport；修复尾按类型区分业务 closer 与官方 seed 元数据。
 - [x] 验证：P5 Node/Electron 各 124/124；Agent 桌面 18/18（51 源哈希）；官方宿主 13/13（16 哈希）；官方恢复 9/9（15 哈希）；恢复 UI 通过（16 哈希）；自有服务 3/3（12 哈希）；ASAR 4/4（27 哈希）。证据见 `docs/P5-01B-5C实现与验收.md`。
 - [x] 2026-11-15 by qoder：两路最终独立只读复核通过、T0093 按完成收口，六份 124 版证据 source hash/current/ASAR/安装指纹一致，完成本轮唯一 Git 提交。恢复 UI 测试替换了 native 确认函数；真实模型恢复、真实系统对话框人工点击未覆盖，不宣称通过。
-- 下一步（P5-02）：受控业务读取工具与规划提案接口；后续预览批准执行/撤销闭环。P5 整体未完成，pending 队列清理、real recovery 等限制保留，不提前开展下一批。
+- 下一步（P5-03）：隔离数据规划→反馈改版→重新审核→批准执行→日程刷新和撤销（含未知耗时/已有安排/学期切换）；笔记写入提案留 P5-04。P5 整体未完成，pending 队列清理、real recovery 等限制保留，不提前开展下一批。
+
+## P5-02 受控业务读取与规划提案（T0094）
+
+2026-11-15 by qoder：用户要求继续 P5-02；T0094/E0242 已认领。仅在隔离合成库/笔记和假配置上验证，不访问真实 WorkSpace、旧业务库或原 DSH 数据，不发真实模型请求。
+
+- [x] 主进程业务工具 broker：固定 `time_read_*` / `time_free_slots` / `time_propose_changes` / `time_revise_proposal` / `time_get_proposal` / `notes_list` / `notes_read`；默认拒绝，授权绑定 host/session/mode/model scope/epoch/学期/业务 revision/笔记根 identity 和显式相对文件；切换 Session/撤销/重授权递增代次。
+- [x] official Agent 工具闭环：worker→父进程 typed tool RPC，携带官方 callId/rootCallId/请求关联；父进程注入 host/session/mode；固定工具注册、名称 allowlist guard、`toolsBefore` 空检查和 schema 集合核对；不接受任意路径/RPC/eval/批准参数。
+- [x] 隔离提案复用：P2 `createAgent` 的 `propose/revise/getProposal` 仅产生 pending 提案；返回裁剪 summary/id/revision/hash/安全 preview 和 `approve/execute/undo=false`；业务 revision、实体和笔记字节不变。
+- [x] UI：real/synthetic 共用授权状态、撤销、未批准提案预览入口；native 选择/确认在可信主进程，renderer 不提交任意授权/path/approved。
+- [x] 定向单测与桌面 slice：未授权、跨 Session/mode、撤销/epoch、stale revision、笔记选中路径、官方 synthetic tool loop、未知 write/edit/bash/pwsh/subagent/mcp 工具不执行、durable callId 幂等、UI synthetic read→proposal→预览/撤销和 real 假配置共享授权通过。
+- [x] 证据：Node/Electron 各 143/143；Agent 20/20（56 源哈希）；官方宿主 13/13（16）；官方恢复 9/9（15）；恢复 UI 通过（21）；自有服务 3/3（12，集成）；ASAR 4/4（32）；受影响 P2 142/142、P3/P4 68/68。见 `docs/P5-02实现与验收.md` 与 `_work/p5/p5-01b5b-desktop-1794754911541-3c12873b/summary.json` 等报告。
+- [x] 2026-11-15 by qoder：两路独立代码/证据最终复核明确通过，零剩余 mustfix/hash/docs 差异；T0094 按完成收口。首轮 Electron 模型配置 dialog 关窗竞态失败 1 次，原始证据保留于 `_work/p5/p5-01b5b-desktop-1794754712400-bf28ee0f`；最终同源码重跑 `_work/p5/p5-01b5b-desktop-1794754911541-3c12873b` 通过，不删除失败、不称从未失败。笔记提案 create/revise 按用户收紧范围暂不注册；P2 文件提案与 P4 token/root 绑定留 P5-04。
 
 ## P5-01B-5B 当前实施（T0092）
 
