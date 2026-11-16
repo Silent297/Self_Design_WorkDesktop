@@ -369,7 +369,7 @@ test('schema 2 upgrades atomically to 3 while retaining file and time records', 
   const semester = ok(f.app.trusted.semesters.create({ name: 'Schema 2' }));
   f.close();
   const db = new DatabaseSync(f.filename);
-  db.exec('DROP TABLE migration_id_map; DROP TABLE migration_batches; DELETE FROM schema_migrations WHERE version=3; PRAGMA user_version=2;');
+  db.exec('DROP TABLE proposal_sources; DROP TABLE approvals; ALTER TABLE executions DROP COLUMN approval_id; DROP TABLE migration_id_map; DROP TABLE migration_batches; DELETE FROM schema_migrations WHERE version>=3; PRAGMA user_version=2;');
   db.exec("CREATE TRIGGER reject_v3 BEFORE INSERT ON schema_migrations WHEN NEW.version=3 BEGIN SELECT RAISE(ABORT,'reject'); END");
   assert.throws(() => createTimeWorkbench({ filename: f.filename }));
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2);
@@ -379,7 +379,7 @@ test('schema 2 upgrades atomically to 3 while retaining file and time records', 
   f.reopen();
   assert.equal(ok(f.app.trusted.read({ semesterId: semester.id })).semester.name, 'Schema 2');
   const checkDb = new DatabaseSync(f.filename);
-  assert.equal(checkDb.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(checkDb.prepare('PRAGMA user_version').get().user_version, 4);
   checkDb.close();
 });
 

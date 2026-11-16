@@ -4,7 +4,7 @@ const { createNotes, relative } = require('../files/notes.cjs');
 const { createMigration } = require('../migration/service.cjs');
 const { repeatPlan } = require('./repeat.cjs');
 const { ServiceError, fail, check, object, text, integer, uuid, date, FIELDS, normalize,
-  validateState, freeSlots, score, canonical, hash, pick } = require('./rules.cjs');
+  validateState, freeSlots, score, canonical, hash, pick, timeRange, clock } = require('./rules.cjs');
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const entityList = (state, type) => state[`${type}s`];
@@ -23,6 +23,18 @@ function errorResult(error) {
     message: known ? error.message : busy ? 'Database is busy; retry after refreshing' : 'Internal service error',
     details: known ? error.details : {}, retryable: busy,
   } };
+}
+function durationInfo(type, item) {
+  if (!item) return null;
+  if (type === 'todo') {
+    const estimated = item.estimatedMinutes ?? null;
+    return { kind: 'estimated', estimatedMinutes: estimated, known: estimated !== null };
+  }
+  if (type === 'schedule' || type === 'course') {
+    const [start, end] = timeRange(item);
+    return { kind: 'scheduled', start: clock(start), end: clock(end), minutes: end - start, known: true };
+  }
+  return null;
 }
 
 function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
@@ -89,6 +101,103 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     const row = store.db.prepare('SELECT * FROM proposals WHERE id=?').get(id);
     if (!row) fail('NOT_FOUND', 'Proposal not found');
     return row;
+  }
+  function sourceView(id) {
+    const row = store.db.prepare('SELECT * FROM proposal_sources WHERE proposal_id=?').get(id);
+    if (!row) return null;
+    return { origin: { mode: row.origin_mode, hostId: row.origin_host_id, generation: row.origin_generation,
+      serviceEpoch: row.origin_service_epoch, sessionId: row.origin_session_id },
+    last: { mode: row.last_mode, hostId: row.last_host_id, generation: row.last_generation,
+      serviceEpoch: row.last_service_epoch } };
+  }
+  function approvalRecord(input, row) {
+    if (input.approvalId === undefined) return null;
+    uuid(input.approvalId);
+    const approval = store.db.prepare('SELECT * FROM approvals WHERE id=?').get(input.approvalId);
+    if (!approval) fail('PERMISSION_DENIED', 'Durable approval record not found');
+    if (approval.proposal_id !== row.id || approval.revision !== row.revision
+      || approval.content_hash !== row.content_hash) fail('PERMISSION_DENIED', 'Approval binding does not match the proposal revision');
+    if (approval.execution_id) fail('CONFLICT', 'Approval was already used by an execution');
+    const source = sourceView(row.id);
+    if (!source || source.last.mode !== approval.source_mode || source.last.hostId !== approval.source_host_id
+      || row.session_id !== approval.source_session_id || row.semester_id !== approval.source_semester_id) {
+      fail('PROPOSAL_SOURCE_STALE', 'Proposal source no longer matches its durable approval');
+    }
+    return approval;
+  }
+  function linkApproval(approval, executionId) {
+    if (!approval) return;
+    store.db.prepare('UPDATE approvals SET execution_id=? WHERE id=?').run(executionId, approval.id);
+  }
+  function executionView(row) {
+    const journal = operation(row.id);
+    const proposal = row.proposal_id ? store.db.prepare(
+      'SELECT id,session_id,semester_id,revision,content_hash,status,execution_id FROM proposals WHERE id=?'
+    ).get(row.proposal_id) : null;
+    const approval = row.approval_id ? store.db.prepare(
+      'SELECT id,proposal_id,revision,content_hash,review_digest,review_version,source_mode,source_host_id,source_session_id,source_semester_id,grant_generation,service_epoch,approval_source,approved_at,execution_id FROM approvals WHERE id=?'
+    ).get(row.approval_id) : null;
+    return {
+      id: row.id, proposalId: row.proposal_id, semesterId: row.semester_id,
+      idempotencyKey: row.idempotency_key,
+      status: journal && ['active', 'needs_recovery'].includes(journal.status) ? 'needs_recovery' : row.status,
+      recoveryStatus: journal?.status ?? null,
+      result: JSON.parse(row.result_json), undoResult: JSON.parse(row.undo_result_json),
+      changes: JSON.parse(row.changes_json), error: JSON.parse(journal?.error_json ?? row.error_json),
+      startedAt: row.started_at, finishedAt: row.finished_at, approvalId: row.approval_id ?? null,
+      approval: approval ? { id: approval.id, proposalId: approval.proposal_id,
+        revision: approval.revision, contentHash: approval.content_hash,
+        reviewDigest: approval.review_digest, reviewVersion: approval.review_version,
+        mode: approval.source_mode, hostId: approval.source_host_id,
+        sessionId: approval.source_session_id, semesterId: approval.source_semester_id,
+        grantGeneration: approval.grant_generation, serviceEpoch: approval.service_epoch,
+        approvalSource: approval.approval_source, approvedAt: approval.approved_at,
+        executionId: approval.execution_id } : null,
+      proposal: proposal ? { id: proposal.id, sessionId: proposal.session_id, semesterId: proposal.semester_id,
+        revision: proposal.revision, contentHash: proposal.content_hash, status: proposal.status,
+        executionId: proposal.execution_id, source: sourceView(proposal.id) } : null,
+    };
+  }
+  // Full canonical review for the trusted human UI. This deliberately does not
+  // reuse the model-facing bounded projection: reviewers need every before/after,
+  // the recorded baseline, current versions, conflicts, and unknown durations.
+  function proposalReview(input) {
+    object(input, ['id']);
+    const row = rowFor(input.id);
+    binding({ id: row.id, revision: row.revision, contentHash: row.content_hash });
+    if (fileChanges(row).length) fail('PERMISSION_DENIED', 'File proposals are not reviewed in this phase');
+    const state = load(row.semester_id);
+    const previewData = JSON.parse(row.preview_json);
+    const executable = JSON.parse(row.changes_json);
+    const baseVersions = JSON.parse(row.base_versions_json);
+    const changes = (previewData.changes || []).map((change, seq) => {
+      const list = entityList(state, change.entityType);
+      const current = change.entityId ? list.find(item => item.id === change.entityId) ?? null : null;
+      const currentVersion = change.entityId ? store.clock(change.entityId)?.version ?? null : null;
+      const duration = durationInfo(change.entityType, change.after || change.before);
+      return { seq, entityType: change.entityType, entityId: change.entityId, op: change.op,
+        baseVersion: change.baseVersion ?? null, before: change.before ?? null, after: change.after ?? null,
+        current, currentVersion, baseVersionRecorded: change.entityId ? baseVersions[change.entityId] ?? null : null,
+        matchesBase: change.op === 'create' ? current === null
+          : current !== null && current.version === change.baseVersion,
+        duration };
+    });
+    let dryRun;
+    try {
+      const next = actions(clone(state), executable);
+      dryRun = { ok: true, changeCount: next.changes.length };
+    } catch (error) {
+      if (!(error instanceof ServiceError)) throw error;
+      dryRun = { ok: false, conflict: { code: error.code, message: error.message, details: error.details ?? {} } };
+    }
+    const unknownDurations = changes.filter(change => change.duration?.known === false)
+      .map(change => ({ entityType: change.entityType, entityId: change.entityId, op: change.op,
+        estimatedMinutes: change.duration.estimatedMinutes }));
+    return { id: row.id, sessionId: row.session_id, semesterId: row.semester_id, revision: row.revision,
+      contentHash: row.content_hash, hashScope: 'p2-full-canonical', status: row.status,
+      baseRevision: row.base_revision, currentRevision: state.revision, stale: state.revision !== row.base_revision,
+      baseVersions, preview: previewData, changes, changeCount: changes.length,
+      dryRun, unknownDurations, executionId: row.execution_id, source: sourceView(row.id) };
   }
   function expected(actual, version) {
     integer(version, 1, Number.MAX_SAFE_INTEGER, 'expectedVersion');
@@ -217,7 +326,13 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     }
     return row;
   }
+  function supersedeApprovals(proposalId, revision, contentHash) {
+    store.db.prepare(`UPDATE approvals SET execution_id='superseded'
+      WHERE proposal_id=? AND revision=? AND content_hash=? AND execution_id IS NULL`)
+      .run(proposalId, revision, contentHash);
+  }
   function invalidate(row) {
+    supersedeApprovals(row.id, row.revision, row.content_hash);
     store.db.prepare("UPDATE proposals SET status='invalidated',approved_at=NULL,approved_by=NULL,version=version+1 WHERE id=?").run(row.id);
     store.audit('workbench', 'invalidate', 'proposal', row.id);
     return new ServiceError('STALE_VERSION', 'Semester changed; revise and review the proposal again');
@@ -620,30 +735,159 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       }
       return proposalView(rowFor(row.id));
     }),
+    approveWithSource: exposed(input => {
+      object(input, ['id', 'revision', 'contentHash', 'approval']);
+      const row = binding(input, ['approval']);
+      if (!['pending', 'approved'].includes(row.status)) fail('CONFLICT', 'Proposal is not awaiting approval');
+      if (!currentBase(row)) return invalidate(row);
+      if (fileChanges(row).length) validateFiles(row);
+      const approval = input.approval;
+      object(approval, ['id', 'reviewDigest', 'reviewVersion', 'approvalSource', 'mode', 'hostId',
+        'sessionId', 'semesterId', 'grantGeneration', 'serviceEpoch']);
+      uuid(approval.id);
+      text(approval.reviewDigest, 80, 'reviewDigest');
+      integer(approval.reviewVersion, 1, Number.MAX_SAFE_INTEGER, 'reviewVersion');
+      text(approval.approvalSource, 80, 'approvalSource');
+      check(['synthetic-validation', 'real-chat'].includes(approval.mode), 'Invalid approval mode');
+      text(approval.hostId, 200, 'approval hostId');
+      text(approval.sessionId, 200, 'approval sessionId');
+      uuid(approval.semesterId);
+      integer(approval.grantGeneration, 1, Number.MAX_SAFE_INTEGER, 'grantGeneration');
+      integer(approval.serviceEpoch, 0, Number.MAX_SAFE_INTEGER, 'serviceEpoch');
+      if (approval.sessionId !== row.session_id || approval.semesterId !== row.semester_id) {
+        fail('PERMISSION_DENIED', 'Approval source does not match the proposal Session and semester');
+      }
+      const source = sourceView(row.id);
+      if (!source) fail('PROPOSAL_SOURCE_UNKNOWN', 'Legacy proposal source is unknown; revise and review it again');
+      if (source.origin.mode !== approval.mode || source.last.mode !== approval.mode
+        || source.origin.sessionId !== approval.sessionId || source.last.hostId !== approval.hostId) {
+        fail('PROPOSAL_SOURCE_STALE', 'Proposal source no longer matches the reviewed approval scope');
+      }
+      const now = new Date().toISOString();
+      // A new human confirmation for the same revision supersedes any unused
+      // approval row: the old one-time approval id can never execute later.
+      supersedeApprovals(row.id, row.revision, row.content_hash);
+      store.db.prepare(`INSERT INTO approvals
+        (id,proposal_id,revision,content_hash,review_digest,review_version,source_mode,source_host_id,
+         source_session_id,source_semester_id,grant_generation,service_epoch,approval_source,approved_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(approval.id, row.id, row.revision, row.content_hash,
+        approval.reviewDigest, approval.reviewVersion, approval.mode, approval.hostId, approval.sessionId,
+        approval.semesterId, approval.grantGeneration, approval.serviceEpoch, approval.approvalSource, now);
+      store.db.prepare("UPDATE proposals SET status='approved',approved_at=?,approved_by='user',version=version+1 WHERE id=?")
+        .run(now, row.id);
+      store.audit('user', 'approve', 'proposal', row.id);
+      notify({ type: 'proposal.approved', proposalId: row.id, revision: row.revision, approvalId: approval.id });
+      return proposalView(rowFor(row.id));
+    }),
+    proposalSource: reading(input => {
+      object(input, ['id']);
+      const row = rowFor(input.id);
+      return { id: row.id, sessionId: row.session_id, semesterId: row.semester_id,
+        revision: row.revision, contentHash: row.content_hash, status: row.status, source: sourceView(row.id) };
+    }),
     reject: exposed(input => {
       const row = binding(input);
       if (!['pending', 'approved'].includes(row.status)) fail('CONFLICT', 'Proposal cannot be rejected in this state');
+      supersedeApprovals(row.id, row.revision, row.content_hash);
       store.db.prepare("UPDATE proposals SET status='rejected',approved_at=NULL,approved_by=NULL,version=version+1 WHERE id=?").run(row.id);
       store.audit('user', 'reject', 'proposal', row.id);
       return proposalView(rowFor(row.id));
     }),
+    // Trusted human action only. It lets the reviewer withdraw their own
+    // approval before execution and return the exact revision to pending so
+    // the model may revise it; the previously reviewed hash never executes.
+    withdraw: exposed(input => {
+      const row = binding(input);
+      if (row.status !== 'approved' || row.approved_by !== 'user') fail('CONFLICT', 'Only an unexecuted human approval can be withdrawn');
+      if (row.execution_id) fail('CONFLICT', 'Executed proposals cannot be withdrawn');
+      if (fileChanges(row).length) fail('PERMISSION_DENIED', 'File proposals are not withdrawn in this phase');
+      supersedeApprovals(row.id, row.revision, row.content_hash);
+      store.db.prepare("UPDATE proposals SET status='pending',approved_at=NULL,approved_by=NULL,version=version+1 WHERE id=?").run(row.id);
+      store.audit('user', 'withdraw_approval', 'proposal', row.id);
+      notify({ type: 'proposal.changed', proposalId: row.id, revision: row.revision });
+      return proposalView(rowFor(row.id));
+    }),
+    reviewProposal: reading(proposalReview),
+    sessionProposals: reading(input => {
+      object(input, ['sessionId', 'semesterId', 'statuses']);
+      text(input.sessionId, 200, 'sessionId');
+      uuid(input.semesterId);
+      const statuses = ['pending', 'approved', 'rejected', 'invalidated', 'executing', 'applied', 'failed', 'undone', 'undo_conflict'];
+      check(Array.isArray(input.statuses) && input.statuses.length > 0 && input.statuses.length <= statuses.length
+        && input.statuses.every(status => statuses.includes(status)), 'Invalid proposal statuses');
+      const rows = store.db.prepare(`SELECT * FROM proposals WHERE session_id=? AND semester_id=?
+        AND status IN (${input.statuses.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 100`)
+        .all(input.sessionId, input.semesterId, ...input.statuses);
+      return rows.filter(row => fileChanges(row).length === 0).map(row => {
+        const preview = JSON.parse(row.preview_json), changes = JSON.parse(row.changes_json);
+        return { id: row.id, sessionId: row.session_id, semesterId: row.semester_id, revision: row.revision,
+          contentHash: row.content_hash, status: row.status, baseRevision: row.base_revision,
+          executionId: row.execution_id, version: row.version, changeCount: changes.length,
+          source: sourceView(row.id),
+          preview: { summary: preview.summary || '', warnings: preview.warnings || [] } };
+      });
+    }),
+    executionByKey: reading(input => {
+      object(input, ['idempotencyKey']);
+      text(input.idempotencyKey, 200, 'idempotencyKey');
+      const row = store.db.prepare('SELECT * FROM executions WHERE idempotency_key=?').get(input.idempotencyKey);
+      return row ? { found: true, execution: executionView(row) } : { found: false };
+    }),
+    undoPreview: reading(input => {
+      object(input, ['executionId']);
+      uuid(input.executionId);
+      const row = store.db.prepare('SELECT * FROM executions WHERE id=?').get(input.executionId);
+      if (!row) fail('NOT_FOUND', 'Execution not found');
+      const revision = load(row.semester_id).revision;
+      if (row.status === 'undone') return { executionId: row.id, proposalId: row.proposal_id,
+        semesterId: row.semester_id, status: 'undone', alreadyUndone: true, undoable: false,
+        conflicts: [], changes: [], changeCount: 0, revision };
+      if (row.status !== 'applied') fail('CONFLICT', 'Only applied executions can be undone');
+      if (operation(row.id)) fail('CONFLICT', 'File executions must use the file recovery path');
+      const before = load(row.semester_id);
+      const conflicts = [], changes = [];
+      for (const diff of JSON.parse(row.changes_json)) {
+        const current = entityList(before, diff.type).find(item => item.id === diff.id) ?? null;
+        const currentVersion = store.clock(diff.id)?.version ?? null;
+        const matches = canonical(current) === canonical(diff.after) && currentVersion === diff.afterClock;
+        changes.push({ entityType: diff.type, entityId: diff.id,
+          op: diff.before ? diff.after ? 'update' : 'delete' : 'create',
+          before: diff.before ?? null, after: diff.after ?? null, current, currentVersion,
+          beforeClock: diff.beforeClock, afterClock: diff.afterClock, matches });
+        if (!matches) conflicts.push({ entityType: diff.type, entityId: diff.id,
+          expectedVersion: diff.afterClock, currentVersion, reason: 'CHANGED_AFTER_EXECUTION' });
+      }
+      if (!conflicts.length) {
+        try { inverseState(row); }
+        catch (error) {
+          if (!(error instanceof ServiceError)) throw error;
+          conflicts.push({ reason: error.code, message: error.message, details: error.details ?? {} });
+        }
+      }
+      return { executionId: row.id, proposalId: row.proposal_id, semesterId: row.semester_id,
+        status: row.status, revision: before.revision, undoable: conflicts.length === 0,
+        conflicts, changes, changeCount: changes.length, result: JSON.parse(row.result_json) };
+    }),
     execute: exposed(input => {
-      object(input, ['id', 'revision', 'contentHash', 'idempotencyKey']);
+      object(input, ['id', 'revision', 'contentHash', 'idempotencyKey', 'approvalId']);
       const requestHash = hash({ kind: 'proposal', ...input });
       const receipt = existingExecution(input.idempotencyKey, requestHash);
       if (receipt) return receipt;
-      const row = binding(input, ['idempotencyKey']);
+      const row = binding(input, ['idempotencyKey', 'approvalId']);
       if (row.status !== 'approved' || row.approved_by !== 'user') fail('PERMISSION_DENIED', 'Current proposal has not been approved');
       if (!currentBase(row)) return invalidate(row);
+      const approval = approvalRecord(input, row);
       const before = load(row.semester_id);
       const next = actions(before, JSON.parse(row.changes_json)).state;
       const result = commitBatch({ before, next, key: input.idempotencyKey, requestHash, proposalId: row.id, actor: 'user-approved-agent' });
       store.db.prepare("UPDATE proposals SET status='applied',execution_id=?,version=version+1 WHERE id=?").run(result.executionId, row.id);
+      store.db.prepare('UPDATE executions SET approval_id=? WHERE id=?').run(approval?.id ?? null, result.executionId);
+      linkApproval(approval, result.executionId);
       notify({ type: 'proposal.executed', proposalId: row.id, executionId: result.executionId });
       return result;
     }, (error, input) => {
       if (error instanceof ServiceError || /database is locked|database is busy/i.test(error.message)) return;
-      const row = binding(input, ['idempotencyKey']);
+      const row = binding(input, ['idempotencyKey', 'approvalId']);
       if (row.status !== 'approved') return;
       const requestHash = hash({ kind: 'proposal', ...input });
       text(input.idempotencyKey, 200, 'idempotencyKey');
@@ -705,10 +949,7 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       uuid(input.executionId);
       const row = store.db.prepare('SELECT * FROM executions WHERE id=?').get(input.executionId);
       if (!row) fail('NOT_FOUND', 'Execution not found');
-      const journal = operation(row.id);
-      return { id: row.id, status: journal && ['active', 'needs_recovery'].includes(journal.status) ? 'needs_recovery' : row.status,
-        recoveryStatus: journal?.status ?? null, result: JSON.parse(row.result_json), undoResult: JSON.parse(row.undo_result_json),
-        error: JSON.parse(journal?.error_json ?? row.error_json) };
+      return executionView(row);
     }),
     getProposal: reading(input => {
       object(input, ['id']);
@@ -741,12 +982,43 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
   trusted.migration = Object.freeze(Object.fromEntries(Object.entries(migration)
     .map(([name, fn]) => [name, ['get', 'list', 'export'].includes(name) ? reading(fn) : exposed(fn)])));
 
-  function createAgent({ sessionId, semesterIds, notePaths = [] }) {
+  function createAgent({ sessionId, semesterIds, notePaths = [], source = null }) {
     text(sessionId, 200, 'sessionId');
     check(Array.isArray(semesterIds) && semesterIds.length > 0, 'Explicit semester grants are required');
     const grants = new Set(semesterIds.map(uuid));
     check(Array.isArray(notePaths), 'Explicit note grants are required');
     const noteGrants = notePaths.map(value => relative(value, true));
+    let sourceInfo = null;
+    if (source) {
+      object(source, ['mode', 'hostId', 'generation', 'serviceEpoch']);
+      check(['synthetic-validation', 'real-chat'].includes(source.mode), 'Invalid source mode');
+      text(source.hostId, 200, 'source hostId');
+      integer(source.generation, 1, Number.MAX_SAFE_INTEGER, 'source generation');
+      integer(source.serviceEpoch, 0, Number.MAX_SAFE_INTEGER, 'source service epoch');
+      sourceInfo = { mode: source.mode, hostId: source.hostId, generation: source.generation,
+        serviceEpoch: source.serviceEpoch };
+    }
+    function recordSource(id, createOrigin = false) {
+      if (!sourceInfo) return;
+      const now = new Date().toISOString();
+      const existing = store.db.prepare('SELECT proposal_id FROM proposal_sources WHERE proposal_id=?').get(id);
+      if (!existing) {
+        // Only propose may create provenance. Revising a legacy source-less
+        // proposal must not fabricate an origin; it stays source-less and the
+        // human approval path keeps returning PROPOSAL_SOURCE_UNKNOWN.
+        if (!createOrigin) return;
+        store.db.prepare(`INSERT INTO proposal_sources
+          (proposal_id,origin_mode,origin_host_id,origin_generation,origin_service_epoch,origin_session_id,
+           last_mode,last_host_id,last_generation,last_service_epoch,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id, sourceInfo.mode, sourceInfo.hostId, sourceInfo.generation,
+          sourceInfo.serviceEpoch, sessionId, sourceInfo.mode, sourceInfo.hostId, sourceInfo.generation,
+          sourceInfo.serviceEpoch, now);
+      } else {
+        store.db.prepare(`UPDATE proposal_sources SET last_mode=?,last_host_id=?,last_generation=?,
+          last_service_epoch=?,updated_at=? WHERE proposal_id=?`).run(sourceInfo.mode, sourceInfo.hostId,
+          sourceInfo.generation, sourceInfo.serviceEpoch, now, id);
+      }
+    }
     function fileScope(changes) {
       if (Array.isArray(changes)) for (const c of changes) {
         if (c?.entityType === 'file') noteService().scope(c.path, noteGrants);
@@ -756,9 +1028,17 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       uuid(semesterId);
       if (!grants.has(semesterId)) fail('PERMISSION_DENIED', 'Semester is outside the granted scope');
     }
+    function sourceAllowed(row) {
+      if (!sourceInfo) return true; // P2 compatibility for source-less agents.
+      const source = sourceView(row.id);
+      if (!source) return true; // Legacy source-less proposal keeps P2 get/revise behavior.
+      return source.origin.mode === sourceInfo.mode && source.last.mode === sourceInfo.mode
+        && source.origin.sessionId === sessionId && source.last.hostId === sourceInfo.hostId;
+    }
     function owned(id) {
       const row = rowFor(id);
       if (row.session_id !== sessionId) fail('PERMISSION_DENIED', 'Proposal belongs to another Session');
+      if (!sourceAllowed(row)) fail('PERMISSION_DENIED', 'Proposal belongs to another mode or source host');
       scope(row.semester_id);
       fileScope(JSON.parse(row.changes_json));
       return row;
@@ -789,6 +1069,7 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
           VALUES(?,?,?,?,?,'pending',?,?,?,?,?,1)`).run(id, sessionId, input.semesterId, revision, contentHash,
           payload.baseRevision, canonical(payload.baseVersions), canonical(payload.changes), canonical(payload.preview), new Date().toISOString());
         saveRevision(id, revision, payload);
+        recordSource(id, true);
         store.audit(sessionId, 'propose', 'proposal', id);
         notify({ type: 'proposal.created', proposalId: id, revision });
         return proposalView(rowFor(id));
@@ -805,6 +1086,7 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
         store.db.prepare(`UPDATE proposals SET revision=?,content_hash=?,status='pending',base_revision=?,
           base_versions_json=?,changes_json=?,preview_json=?,approved_at=NULL,approved_by=NULL,version=version+1 WHERE id=?`)
           .run(revision, contentHash, payload.baseRevision, canonical(payload.baseVersions), canonical(payload.changes), canonical(payload.preview), row.id);
+        recordSource(row.id, false);
         store.audit(sessionId, 'revise', 'proposal', row.id);
         notify({ type: 'proposal.created', proposalId: row.id, revision });
         return proposalView(rowFor(row.id));
@@ -818,7 +1100,10 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       // semester; the model tool surface does not expose this method.
       listProposals: reading(() => store.db.prepare(
         "SELECT * FROM proposals WHERE session_id=? AND semester_id=? AND status='pending' ORDER BY created_at DESC LIMIT 100"
-      ).all(sessionId, [...grants][0]).filter(row => fileChanges(row).length === 0).map(baseProposalView)),
+      ).all(sessionId, [...grants][0])
+        .filter(row => fileChanges(row).length === 0)
+        .filter(row => sourceAllowed(row))
+        .map(baseProposalView)),
 
       notes: Object.freeze({
         read: reading(input => {

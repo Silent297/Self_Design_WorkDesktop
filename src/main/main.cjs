@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path'), { randomUUID } = require('node:crypto');
 const { hash: scopeHash } = require('./agent/host-storage.cjs');
 const { createBusinessTools } = require('./agent/business-tools.cjs');
+const { createApprovalController } = require('./agent/approval-controller.cjs');
 const { runSqliteSmoke } = require('./sqlite-smoke.cjs');
 const { createPreferences } = require('./layout-preferences.cjs');
 const { pathToFileURL } = require('node:url');
@@ -164,6 +165,7 @@ function createWindow() {
   ipcMain.handle('real-agent:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED'}};
     if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING'}};
+    if(method==='disconnect')approvals.invalidate('real-chat');
     return recoveryCall(realAgent,method,input);
   });
   win.on('closed',()=>{void realAgent.close().catch(()=>{});});
@@ -177,6 +179,7 @@ function createWindow() {
   ipcMain.handle('owned-agent:call',async(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED'}};
     if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING'}};
+    if(method==='disconnect')approvals.invalidate('synthetic-validation');
     return recoveryCall(ownedAgent,method,input);
   });
   win.on('closed',()=>{void ownedAgent.close().catch(()=>{});});
@@ -196,6 +199,16 @@ function createWindow() {
     if (!snapshot || snapshot.phase !== 'connected' || !snapshot.selectedSessionId || !snapshot.hostId) return null;
     return { mode, hostId:snapshot.hostId, sessionId:snapshot.selectedSessionId, serviceEpoch:snapshot.recoveryEpoch };
   };
+  const activeSemesterId = () => {
+    try {
+      const result = getTime().call('snapshot', { today:new Date().toISOString().slice(0,10), sortBy:'priority' });
+      return result.ok ? result.data.state?.semester?.id ?? null : null;
+    } catch { return null; }
+  };
+  // Human review/approval/undo coordinator. Its nonces and native capability
+  // never leave this process; the renderer receives only opaque references.
+  const approvals = createApprovalController({ getTime, getBroker:businessBroker,
+    getContext:businessContext, getActiveSemester:activeSemesterId, dialog, parent:win });
   ipcMain.handle('business-tools:call', async (event, method, input = {}) => {
     if (!allowed(event) || closeGate.pending) return businessError('PERMISSION_DENIED');
     if (!input || typeof input !== 'object' || Array.isArray(input)) return businessError('INVALID_REQUEST');
@@ -212,7 +225,18 @@ function createWindow() {
       }
       if (method === 'revoke') {
         if (Object.keys(input).join(',') !== 'mode') return businessError('INVALID_REQUEST');
+        approvals.invalidate(mode);
         return { ok:true, data:context ? broker.revoke({ mode, sessionId:context.sessionId }) : broker.revokeMode(mode) };
+      }
+      const approvalFields = { review:['mode','proposalId'], execute:['mode','proposalId','reviewId'],
+        withdraw:['mode','proposalId','reviewId'], undoPreview:['mode','executionId'],
+        undo:['mode','executionId','undoId'], history:['mode'] };
+      if (Object.hasOwn(approvalFields, method)) {
+        const allowed = approvalFields[method], keys = Object.keys(input);
+        if (keys.some(key => !allowed.includes(key)) || allowed.some(key => key !== 'mode' && input[key] === undefined)) {
+          return businessError('INVALID_REQUEST');
+        }
+        return approvals[method](input);
       }
       if (method === 'authorize') {
         if (!['mode', 'semesterId'].includes(Object.keys(input).join(',')) || (input.semesterId !== undefined && typeof input.semesterId !== 'string')) return businessError('INVALID_REQUEST');

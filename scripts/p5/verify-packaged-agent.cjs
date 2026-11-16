@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {_electron}=require('playwright'),asar=require('@electron/asar');
 const {startOwnedHost}=require('../../src/main/agent/owned-host.cjs');
 const root=path.resolve(__dirname,'../..'),runDir=path.join(root,'_work/p5','packaged-agent-'+Date.now()+'-'+randomUUID().slice(0,8));fs.mkdirSync(runDir,{recursive:true});
-const files=['package.json','src/main/main.cjs','src/preload/preload.cjs','dist/renderer.js','dist/index.html','scripts/p5/verify-packaged-agent.cjs','src/main/files/desktop-notes.cjs','src/main/files/notes.cjs','src/main/time/workbench.cjs','src/main/time/desktop.cjs',...fs.readdirSync(path.join(root,'src/main/agent')).map(f=>'src/main/agent/'+f)];
+const files=['package.json','src/main/main.cjs','src/preload/preload.cjs','dist/renderer.js','dist/index.html','scripts/p5/verify-packaged-agent.cjs','src/main/files/desktop-notes.cjs','src/main/files/notes.cjs','src/main/time/workbench.cjs','src/main/time/desktop.cjs','src/main/storage/database.cjs',...fs.readdirSync(path.join(root,'src/main/agent')).map(f=>'src/main/agent/'+f)];
 const hash=b=>createHash('sha256').update(b).digest('hex'),hashes=()=>Object.fromEntries(files.map(f=>[f,hash(fs.readFileSync(path.join(root,f)))])),sources=hashes(),results=[];
 let app,failure;
 (async()=>{

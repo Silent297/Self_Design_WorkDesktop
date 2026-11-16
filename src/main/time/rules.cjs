@@ -219,5 +219,5 @@ function canonical(value) {
 const hash = value => `sha256:${createHash('sha256').update(canonical(value)).digest('hex')}`;
 
 module.exports = { ServiceError, fail, check, object, text, integer, uuid, date, dayNumber,
-  addDays, weekday, minute, PERIODS, FIELDS, timeRange, weekNumber, courseOccurs, holiday,
+  addDays, weekday, minute, clock, PERIODS, FIELDS, timeRange, weekNumber, courseOccurs, holiday,
   normalize, validateState, freeSlots, score, pick, canonical, hash };

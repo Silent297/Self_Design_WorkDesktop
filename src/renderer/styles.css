@@ -165,6 +165,21 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .owned-proposal{padding:6px;border:1px solid #e1e7ec;border-radius:6px;background:#fff;font-size:11px;overflow-wrap:anywhere}
 .owned-proposal strong,.owned-proposal p,.owned-proposal small{display:block;margin:0 0 3px}
 .owned-proposal small,.owned-proposal-empty{font-size:10px;color:#7a878e}
+.owned-review{display:flex;flex-direction:column;gap:6px}
+.owned-review-card,.owned-undo,.owned-execution{padding:6px;border:1px solid #d7e2e8;border-radius:6px;background:#fff;font-size:11px;overflow-wrap:anywhere}
+.owned-review-card h4,.owned-undo h4,.owned-executions h4{margin:0 0 4px;font-size:11px}
+.owned-review-meta{margin:0;color:#566770;font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.owned-review-issues{margin:4px 0;padding-left:16px;color:#8a3b2e;font-size:10px}
+.owned-review-changes,.owned-undo-changes{margin:4px 0;padding-left:16px;display:flex;flex-direction:column;gap:5px}
+.owned-review-change{list-style:decimal}
+.owned-review-change strong{display:block;margin-bottom:3px}
+.owned-review-change pre{margin:0 0 3px;max-height:150px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.4 ui-monospace,Consolas,monospace;background:#f4f7f9;padding:3px}
+.owned-review-change small{display:block;color:#7a878e;font-size:10px}
+.owned-review-actions{display:flex;flex-wrap:wrap;gap:5px;align-items:flex-start}
+.owned-review-blocked{margin:0;color:#8a3b2e;font-size:10px}
+.owned-executions{display:flex;flex-direction:column;gap:5px}
+.owned-execution strong,.owned-execution small{display:block;margin-bottom:3px}
+.owned-execution small{font-size:10px;color:#7a878e}
 .owned-recovery:empty { display:none; }
 .owned-session-hint { margin:10px 0 0; font-size:10px; line-height:1.5; color:#8b9499; overflow-wrap:anywhere; }
 .owned-session-title { display:block; box-sizing:border-box; width:100%; margin:6px 0; }

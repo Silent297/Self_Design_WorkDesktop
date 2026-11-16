@@ -28,6 +28,8 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       <button data-owned="authorizeTools">授权业务读取与提案</button>
       <button data-owned="revokeTools">撤销授权</button>
       <div class="owned-proposals"></div>
+      <div class="owned-review" aria-live="polite"></div>
+      <div class="owned-executions" aria-label="已执行时间批次"></div>
     </section>
     <div class="owned-recovery" role="region" aria-label="会话恢复"></div>
     <p class="owned-session"></p>
@@ -45,6 +47,9 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
   const q = selector => panel.querySelector(selector);
   const textarea = q('textarea');
   let state, business, busy = false, message = '', request, draftSession = 'unconnected', createIntent, scrollAnchor = null;
+  // P5-03 human review state. Every field here is a main-process projection;
+  // the renderer never sets approved/scope/path or a proposal hash itself.
+  let review = null, undo = null, executions = [];
   const drafts = new Map();
   function render(next) {
     if (next) state = next;
@@ -84,13 +89,18 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       const stateLine = document.createElement('small');
       const stale = proposal.stale || proposal.baseRevisionStale || proposal.requiresRevalidation;
       stateLine.textContent = stale
-        ? `基础数据已变化，需重新核对并修订。提案基线 rev ${proposal.baseRevision ?? '—'}，当前 rev ${proposal.currentRevision ?? '—'}；这不会让旧草案自动生效。仅提案元数据，批准、执行与撤销在后续阶段提供。`
-        : '仅提案元数据；不会写入业务数据或笔记正文。批准、执行与撤销在后续阶段提供。';
-      card.append(title, summary, stateLine); proposals.append(card);
+        ? `基础数据已变化，需重新核对并修订。提案基线 rev ${proposal.baseRevision ?? '—'}，当前 rev ${proposal.currentRevision ?? '—'}；这不会让旧草案自动生效。`
+        : '仅提案元数据；批准与执行必须在完整审核后由你确认，模型不能自行批准。';
+      const reviewButton = document.createElement('button');
+      reviewButton.textContent = '审核完整提案'; reviewButton.dataset.owned = 'reviewProposal'; reviewButton.dataset.id = proposal.id;
+      reviewButton.disabled = busy;
+      card.append(title, summary, stateLine, reviewButton); proposals.append(card);
     }
     if (business?.granted && !(business?.proposals || []).length) {
       const empty = document.createElement('p'); empty.className = 'owned-proposal-empty'; empty.textContent = '当前没有未批准提案。'; proposals.append(empty);
     }
+    renderReview();
+    renderExecutions();
     const recovery = q('.owned-recovery'); recovery.replaceChildren();
     const addRecovery = (tag, text, props = {}) => { const node = document.createElement(tag); node.textContent = text; Object.assign(node, props); recovery.append(node); return node; };
     const note = state?.recovery;
@@ -169,12 +179,195 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     q('[data-owned="reconcile"]').disabled = busy || !c?.requestId || c.status !== 'ready';
     try { changed(state); } catch {}
   }
+  function renderReview() {
+    const box = q('.owned-review'); box.replaceChildren();
+    if (!review || !business?.granted) return;
+    const proposal = review.proposal;
+    const card = document.createElement('article'); card.className = 'owned-review-card';
+    const heading = document.createElement('h4');
+    heading.textContent = `完整提案审核 · ${String(proposal.id).slice(0, 8)} · r${proposal.revision}`;
+    const meta = document.createElement('p'); meta.className = 'owned-review-meta';
+    meta.textContent = `状态 ${proposal.status} · 审核版本 ${review.reviewVersion} · 完整 canonical 哈希 ${proposal.contentHash}`;
+    const scope = document.createElement('p'); scope.className = 'owned-review-meta';
+    scope.textContent = `Session ${review.scope.sessionId} · 学期 ${review.scope.semesterId} · 授权代次 ${review.scope.generation}`
+      + ` · 服务 epoch ${review.scope.serviceEpoch} · 模型 scope ${String(review.scope.modelScope || '').slice(0, 12)}…`
+      + ` · 业务 rev ${review.scope.businessRevision} · 提案基线 ${proposal.baseRevision} / 当前 ${proposal.currentRevision}`;
+    card.append(heading, meta, scope);
+    if (review.issues?.length) {
+      const issues = document.createElement('ul'); issues.className = 'owned-review-issues';
+      for (const issue of review.issues) {
+        const item = document.createElement('li'); item.textContent = `${issue.code}：${issue.message}`; issues.append(item);
+      }
+      card.append(issues);
+    }
+    const unknown = document.createElement('p'); unknown.className = 'owned-review-meta';
+    unknown.textContent = `未知耗时 ${(proposal.unknownDurations || []).length} 项；不会自动填入默认耗时。`;
+    card.append(unknown);
+    const changes = document.createElement('ol'); changes.className = 'owned-review-changes';
+    for (const change of proposal.changes || []) {
+      const item = document.createElement('li'); item.className = 'owned-review-change';
+      const head = document.createElement('strong');
+      head.textContent = `${change.entityType} ${change.op} ${change.entityId || ''} · 基线 v${change.baseVersion ?? '—'}`
+        + ` · 当前 v${change.currentVersion ?? '—'}${change.matchesBase ? '' : ' · 已变化'}`;
+      const before = document.createElement('pre'); before.textContent = `before: ${JSON.stringify(change.before, null, 2)}`;
+      const after = document.createElement('pre'); after.textContent = `after: ${JSON.stringify(change.after, null, 2)}`;
+      const duration = document.createElement('small');
+      duration.textContent = change.duration?.known === false
+        ? `耗时未知（estimatedMinutes=${change.duration.estimatedMinutes ?? 'null'}）`
+        : change.duration?.kind === 'estimated' ? `预计 ${change.duration.estimatedMinutes} 分钟`
+          : `时段 ${change.duration?.start || '—'}–${change.duration?.end || '—'}（${change.duration?.minutes ?? '—'} 分钟）`;
+      item.append(head, before, after, duration); changes.append(item);
+    }
+    card.append(changes);
+    const actions = document.createElement('div'); actions.className = 'owned-review-actions';
+    if (review.reviewable && review.reviewId) {
+      const approve = document.createElement('button');
+      approve.textContent = '批准并执行'; approve.dataset.owned = 'approveExecute'; approve.dataset.id = proposal.id;
+      approve.disabled = busy; actions.append(approve);
+      if (proposal.status === 'approved') {
+        const withdraw = document.createElement('button');
+        withdraw.textContent = '撤回批准'; withdraw.dataset.owned = 'withdrawApproval'; withdraw.dataset.id = proposal.id;
+        withdraw.disabled = busy; actions.append(withdraw);
+      }
+    } else {
+      const blocked = document.createElement('p'); blocked.className = 'owned-review-blocked';
+      blocked.textContent = '当前不能执行：需按反馈修订提案，或重新授权/切换回原学期后重新审核。';
+      actions.append(blocked);
+    }
+    const close = document.createElement('button'); close.textContent = '关闭审核';
+    close.dataset.owned = 'closeReview'; close.disabled = busy; actions.append(close);
+    card.append(actions); box.append(card);
+  }
+  function renderExecutions() {
+    const box = q('.owned-executions'); box.replaceChildren();
+    // Human history/undo follows the current connected Session and active
+    // semester, not the model grant. Review/approve remain grant-gated.
+    if (state?.phase !== 'connected' || !state?.selectedSessionId) return;
+    const executed = executions.filter(item => item.execution && ['applied', 'undone', 'undo_conflict'].includes(item.status));
+    if (executed.length) {
+      const heading = document.createElement('h4'); heading.textContent = '已执行时间批次（仅当前 Session 与学期）';
+      box.append(heading);
+      for (const item of executed) {
+        const card = document.createElement('article'); card.className = 'owned-execution';
+        const title = document.createElement('strong');
+        title.textContent = `批次 ${String(item.id).slice(0, 8)} · r${item.revision} · ${item.status}`;
+        const meta = document.createElement('small');
+        meta.textContent = `执行 ${String(item.execution.id).slice(0, 8)} · ${item.execution.status} · 变更 ${item.changeCount} 项`;
+        card.append(title, meta);
+        if (item.execution.status === 'applied') {
+          const preview = document.createElement('button');
+          preview.textContent = '预览撤销'; preview.dataset.owned = 'undoPreview'; preview.dataset.id = item.execution.id;
+          preview.disabled = busy; card.append(preview);
+        }
+        box.append(card);
+      }
+    }
+    if (!undo) return;
+    const panel = document.createElement('article'); panel.className = 'owned-undo';
+    const title = document.createElement('h4');
+    title.textContent = `撤销预览 · ${undo.preview?.changeCount ?? 0} 项受影响实体`;
+    panel.append(title);
+    const conflicts = undo.preview?.conflicts || [];
+    const status = document.createElement('p');
+    status.textContent = undo.alreadyUndone ? '该批次已经撤销。'
+      : conflicts.length ? `发现 ${conflicts.length} 个后续编辑冲突；撤销将拒绝覆盖并保留你的修改。`
+        : '撤销只恢复该执行批次影响的实体，并保留审计和之后无关的修改。';
+    panel.append(status);
+    const list = document.createElement('ol'); list.className = 'owned-undo-changes';
+    for (const change of undo.preview?.changes || []) {
+      const item = document.createElement('li');
+      item.textContent = `${change.entityType} ${change.op} ${change.entityId} · ${change.matches ? '可恢复' : '已被后续编辑'}`;
+      list.append(item);
+    }
+    panel.append(list);
+    const actions = document.createElement('div'); actions.className = 'owned-review-actions';
+    if (undo.undoId) {
+      const confirm = document.createElement('button');
+      confirm.textContent = '确认撤销'; confirm.dataset.owned = 'undoConfirm'; confirm.dataset.id = undo.execution?.id || '';
+      confirm.disabled = busy; actions.append(confirm);
+    }
+    const close = document.createElement('button'); close.textContent = '关闭预览';
+    close.dataset.owned = 'closeUndo'; close.disabled = busy; actions.append(close);
+    panel.append(actions); box.append(panel);
+  }
   async function refreshBusiness() {
     if (!window.workbench?.businessTools) return;
     const result = await toolApi('status');
     if (result?.ok) business = result.data;
-    if (business?.granted) { const list = await toolApi('proposals'); if (list?.ok) business = { ...business, proposals: list.data.proposals || [] }; }
+    if (business?.granted) {
+      const list = await toolApi('proposals');
+      if (list?.ok) business = { ...business, proposals: list.data.proposals || [] };
+    } else {
+      business = { ...business, proposals: [] };
+      review = null;
+    }
+    if (state?.phase === 'connected' && state?.selectedSessionId) {
+      const historyResult = await toolApi('history');
+      executions = historyResult?.ok ? historyResult.data.proposals || [] : [];
+    } else {
+      executions = [];
+      undo = null;
+    }
     if (state) render();
+  }
+  async function reviewProposal(proposalId) {
+    busy = true; message = ''; render();
+    try {
+      const result = await toolApi('review', { proposalId });
+      if (!result?.ok) { message = `完整审核未完成：${result?.error?.code || 'ERROR'}。`; review = null; }
+      else review = result.data;
+    } catch { message = '审核服务不可用。'; }
+    finally { busy = false; render(); }
+  }
+  async function executeReviewed() {
+    if (!review?.reviewId) return;
+    const proposalId = review.proposal.id;
+    busy = true; message = ''; render();
+    try {
+      const result = await toolApi('execute', { proposalId, reviewId: review.reviewId });
+      if (!result?.ok) {
+        message = `批准执行未完成：${result?.error?.code || 'ERROR'}。${result?.error?.message || ''}`;
+        if (['REVIEW_STALE', 'REVIEW_CANCELLED', 'AUTHORIZATION_STALE', 'STALE_VERSION'].includes(result?.error?.code)) review = null;
+      } else {
+        message = result.data.alreadyExecuted ? '该批次已在持久执行记录中完成；未重复写入。' : '已执行，时间视图正在刷新。';
+        review = null; undo = null;
+      }
+      await refreshBusiness();
+    } catch { message = '批准执行服务不可用。'; }
+    finally { busy = false; render(); }
+  }
+  async function withdrawReviewed() {
+    if (!review?.reviewId) return;
+    const proposalId = review.proposal.id;
+    busy = true; message = ''; render();
+    try {
+      const result = await toolApi('withdraw', { proposalId, reviewId: review.reviewId });
+      if (!result?.ok) { message = `撤回未完成：${result?.error?.code || 'ERROR'}。`; if (result?.error?.code === 'REVIEW_STALE') review = null; }
+      else { message = '已撤回批准；提案已回到 pending，模型可按反馈修订。'; review = null; }
+      await refreshBusiness();
+    } catch { message = '撤回服务不可用。'; }
+    finally { busy = false; render(); }
+  }
+  async function previewUndo(executionId) {
+    busy = true; message = ''; render();
+    try {
+      const result = await toolApi('undoPreview', { executionId });
+      if (!result?.ok) message = `撤销预览未完成：${result?.error?.code || 'ERROR'}。`;
+      else undo = { ...result.data, execution: { id: executionId } };
+    } catch { message = '撤销预览服务不可用。'; }
+    finally { busy = false; render(); }
+  }
+  async function confirmUndo() {
+    if (!undo?.undoId) return;
+    const executionId = undo.execution.id;
+    busy = true; message = ''; render();
+    try {
+      const result = await toolApi('undo', { executionId, undoId: undo.undoId });
+      if (!result?.ok) { message = `撤销未完成：${result?.error?.code || 'ERROR'}。${result?.error?.message || ''}`; undo = null; }
+      else { message = '已按执行记录撤销；受影响的日历与待办正在刷新。'; undo = null; }
+      await refreshBusiness();
+    } catch { message = '撤销服务不可用。'; }
+    finally { busy = false; render(); }
   }
   async function call(method, input = {}, options = {}) {
     if (method === 'authorizeTools' || method === 'revokeTools') {
@@ -221,11 +414,18 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     else if (action === 'abandon' && state?.conversation?.requestId) void call('abandon');
     else if (action === 'authorizeTools') void call('authorizeTools');
     else if (action === 'revokeTools') void call('revokeTools');
+    else if (action === 'reviewProposal') void reviewProposal(event.target.closest('[data-id]')?.dataset.id);
+    else if (action === 'approveExecute') void executeReviewed();
+    else if (action === 'withdrawApproval') void withdrawReviewed();
+    else if (action === 'closeReview') { review = null; render(); }
+    else if (action === 'undoPreview') void previewUndo(event.target.closest('[data-id]')?.dataset.id);
+    else if (action === 'undoConfirm') void confirmUndo();
+    else if (action === 'closeUndo') { undo = null; render(); }
     else if (['disconnect', 'cancel', 'reconcile'].includes(action)) void call(action);
   });
   (real ? window.workbench?.onRealAgentChanged : window.workbench?.onOwnedAgentChanged)?.(next => render(next));
   window.workbench?.onBusinessToolsChanged?.(() => { void refreshBusiness(); });
-  window.workbench?.onTimeChanged?.(() => { if (business?.granted) void refreshBusiness(); });
+  window.workbench?.onTimeChanged?.(() => { if (state?.phase === 'connected') void refreshBusiness(); });
   render();
   if (real ? window.workbench?.realAgent : window.workbench?.ownedAgent) void call('status');
   void refreshBusiness();

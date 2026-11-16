@@ -38,7 +38,25 @@ function createDesktopTime(filename) {
         blocks:[...occurrences,...state.schedules.filter(s=>dates.includes(s.date)).map(s=>({...s,range:timeRange(s),entityType:'schedule'}))] } };
     },
   };
+  // Main-process-only approval surface. It is deliberately not part of the
+  // renderer `time:call` whitelist; only the fixed approval controller uses it.
+  const approval = Object.freeze({
+    review: input => trusted.reviewProposal(input),
+    approve: input => trusted.approve(input),
+    approveWithSource: input => trusted.approveWithSource(input),
+    proposalSource: input => trusted.proposalSource(input),
+    read: input => trusted.read(input),
+    execute: input => trusted.execute(input),
+    withdraw: input => trusted.withdraw(input),
+    getProposal: input => trusted.getProposal(input),
+    sessionProposals: input => trusted.sessionProposals(input),
+    execution: input => trusted.execution(input),
+    executionByKey: input => trusted.executionByKey(input),
+    undoPreview: input => trusted.undoPreview(input),
+    undo: input => trusted.undo(input),
+  });
   return {
+    approval,
     call(method,input) {
       try {
         check(typeof method === 'string' && Object.hasOwn(methods,method),'Unsupported desktop method');

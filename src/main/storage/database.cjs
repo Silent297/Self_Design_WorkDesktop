@@ -127,6 +127,31 @@ CREATE TABLE file_snapshots(
 );
 CREATE INDEX file_operations_status ON file_operations(status);
 `;
+const APPROVAL_SCHEMA = `
+CREATE TABLE proposal_sources(
+  proposal_id TEXT PRIMARY KEY REFERENCES proposals(id) ON DELETE CASCADE,
+  origin_mode TEXT NOT NULL CHECK(origin_mode IN ('synthetic-validation','real-chat')),
+  origin_host_id TEXT NOT NULL, origin_generation INTEGER NOT NULL CHECK(origin_generation>0),
+  origin_service_epoch INTEGER NOT NULL, origin_session_id TEXT NOT NULL,
+  last_mode TEXT NOT NULL CHECK(last_mode IN ('synthetic-validation','real-chat')),
+  last_host_id TEXT NOT NULL, last_generation INTEGER NOT NULL CHECK(last_generation>0),
+  last_service_epoch INTEGER NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE approvals(
+  id TEXT PRIMARY KEY,
+  proposal_id TEXT NOT NULL REFERENCES proposals(id),
+  revision INTEGER NOT NULL CHECK(revision>0),
+  content_hash TEXT NOT NULL,
+  review_digest TEXT NOT NULL,
+  review_version INTEGER NOT NULL CHECK(review_version>0),
+  source_mode TEXT NOT NULL CHECK(source_mode IN ('synthetic-validation','real-chat')),
+  source_host_id TEXT NOT NULL, source_session_id TEXT NOT NULL, source_semester_id TEXT NOT NULL,
+  grant_generation INTEGER NOT NULL CHECK(grant_generation>0), service_epoch INTEGER NOT NULL,
+  approval_source TEXT NOT NULL, approved_at TEXT NOT NULL, execution_id TEXT
+);
+CREATE INDEX approvals_proposal ON approvals(proposal_id,revision,content_hash);
+ALTER TABLE executions ADD COLUMN approval_id TEXT;
+`;
 const MIGRATION_SCHEMA = `
 CREATE TABLE migration_batches(
   id TEXT PRIMARY KEY, revision INTEGER NOT NULL CHECK(revision>0), content_hash TEXT NOT NULL,
@@ -162,7 +187,7 @@ class Storage {
         }
         const versions = this.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all();
         const version = this.db.prepare('PRAGMA user_version').get().user_version;
-        check([1, 2, 3].includes(version) && versions.length === version
+        check([1, 2, 3, 4].includes(version) && versions.length === version
           && versions.every((row, index) => row.version === index + 1), 'Unsupported database schema');
         if (version === 1) {
           this.db.exec(FILE_SCHEMA);
@@ -173,6 +198,11 @@ class Storage {
           this.db.exec(MIGRATION_SCHEMA);
           this.db.prepare('INSERT INTO schema_migrations VALUES(3,?)').run(new Date().toISOString());
           this.db.exec('PRAGMA user_version=3');
+        }
+        if (version <= 3) {
+          this.db.exec(APPROVAL_SCHEMA);
+          this.db.prepare('INSERT INTO schema_migrations VALUES(4,?)').run(new Date().toISOString());
+          this.db.exec('PRAGMA user_version=4');
         }
       });
       const integrity = this.db.prepare('PRAGMA quick_check').get().quick_check;

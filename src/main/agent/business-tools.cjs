@@ -178,7 +178,9 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
     if (cached && cached.generation === grant.generation) return cached.agent;
     const factory = getTime().createAgent;
     ensure(typeof factory === 'function', 'Agent business tools are unavailable');
-    const agent = factory({ sessionId: grant.sessionId, semesterIds: [grant.semesterId], notePaths: grant.notePaths });
+    const agent = factory({ sessionId: grant.sessionId, semesterIds: [grant.semesterId], notePaths: grant.notePaths,
+      source: { mode: grant.mode, hostId: grant.hostId, generation: grant.generation,
+        serviceEpoch: grant.serviceEpoch } });
     ensure(agent && !['approve', 'execute', 'undo'].some(name => Object.hasOwn(agent, name)), 'Unsafe agent capability');
     agents.set(k, { agent, generation: grant.generation });
     return agent;
@@ -473,6 +475,26 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
       return finalize({ ok: false, error: { code: error?.code && typeof error.code === 'string' ? error.code : 'INTERNAL' } });
     }
   }
+  // Main-process-only projection used to derive a human approval scope. It
+  // revalidates the current grant generation/model scope/service epoch but
+  // deliberately reports the current business revision even if it moved, so
+  // the approval controller can present a precise stale reason.
+  function approvalContext(input) {
+    exact(input, ['mode', 'sessionId', 'hostId']);
+    ensure(['synthetic-validation', 'real-chat'].includes(input.mode), 'INVALID_REQUEST');
+    const grant = grants.get(key(input.mode, input.sessionId));
+    if (!grant) fail('PERMISSION_DENIED');
+    ensure(grant.hostId === input.hostId && grant.mode === input.mode && grant.sessionId === input.sessionId, 'PERMISSION_DENIED');
+    ensure(grant.epoch === epochs.get(key(grant.mode, grant.sessionId)), 'AUTHORIZATION_STALE');
+    ensure(scopeKey() === grant.modelScope, 'MODEL_CONFIG_CHANGED');
+    ensure(serviceEpoch() === grant.serviceEpoch, 'AUTHORIZATION_STALE');
+    const state = stateOf(grant);
+    ensure(state.semester?.id === grant.semesterId, 'STALE_VERSION');
+    return { mode: grant.mode, hostId: grant.hostId, sessionId: grant.sessionId, semesterId: grant.semesterId,
+      modelScope: grant.modelScope, serviceEpoch: grant.serviceEpoch, generation: grant.generation,
+      grantEpoch: grant.epoch, grantRevision: grant.revision, revision: state.revision,
+      from: grant.from, to: grant.to };
+  }
   function proposals(input) {
     exact(input, ['mode', 'sessionId']);
     const grant = grants.get(key(input.mode, input.sessionId));
@@ -488,6 +510,6 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
       try { return publicProposal(unwrap(agent.getProposal({ id })), baseState(grant).revision); } catch { return { id, status: 'unavailable' }; }
     }) };
   }
-  return Object.freeze({ definitions: TOOL_SPECS, authorize, revoke, revokeMode, status, execute, proposals });
+  return Object.freeze({ definitions: TOOL_SPECS, authorize, revoke, revokeMode, status, execute, proposals, approvalContext });
 }
 module.exports = { createBusinessTools, TOOL_SPECS, publicProposal };

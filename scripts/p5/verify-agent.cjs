@@ -5,6 +5,7 @@ const runDir=path.join(root,'_work/p5',`p5-01b5b-desktop-${Date.now()}-${randomU
 const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/gateway-agent.js','src/renderer/owned-agent.js','src/renderer/model-config.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','scripts/p3/verify-layout.cjs','scripts/p3/verify-overall.cjs','package.json','dist/renderer.js'];
 sourceFiles.push('src/main/agent/owned-conversation-service.cjs','tests/p5/service.test.cjs');
 sourceFiles.push('src/main/agent/business-tools.cjs','tests/p5/business-tools.test.cjs','src/main/time/workbench.cjs','src/main/time/desktop.cjs','src/main/files/desktop-notes.cjs');
+sourceFiles.push('src/main/agent/approval-controller.cjs','tests/p5/approval.test.cjs','src/main/storage/database.cjs');
 sourceFiles.push('src/main/agent/owned-desktop.cjs','tests/p5/owned-desktop.test.cjs');
 sourceFiles.push('src/main/agent/recent-messages.cjs','tests/p5/recent.test.cjs');
 sourceFiles.push('src/main/agent/close-gate.cjs','tests/p5/close.test.cjs');
@@ -24,8 +25,8 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
   await check('Node-and-Electron-reader-and-controlled-conversation-tests',async()=>{
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
-    const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:60000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 143\b/);assert.match(r.stdout,/# fail 0\b/);
+    const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:180000});
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 166\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -183,7 +184,7 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    await selectMode('real');await page.locator('[data-model-open]').click();await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://model.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('fake-test-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();assert.equal(await page.getByLabel('模型 API 密钥',{exact:true}).inputValue(),'');
    const r=await page.evaluate(()=>window.workbench.modelConfig('status'));assert.equal(r.data.configured,true);assert.ok(!JSON.stringify(r).includes('fake-test-secret'));assert.equal((await page.evaluate(()=>window.workbench.modelConfig('forWorker'))).ok,false);
    await page.locator('[data-model-close]').click();
-   try{await page.waitForFunction(()=>!document.querySelector('dialog[open]'),null,{timeout:3000});}
+   try{await page.waitForFunction(()=>!document.querySelector('dialog[open]')&&!document.querySelector('.model-config-dialog'),null,{timeout:3000});}
    catch(e){const open=await page.locator('dialog[open]').evaluateAll(nodes=>nodes.map(n=>({className:n.className,html:n.outerHTML.slice(0,300)})));fs.writeFileSync(path.join(runDir,'open-dialog.json'),JSON.stringify(open,null,2),{flag:'wx'});throw e;}
    assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);
    assert.ok((await real.locator('.owned-session-hint').textContent()).includes('不会恢复或续聊原 DSH 会话'));
@@ -194,6 +195,7 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    const foreign=await page.evaluate(()=>window.workbench.realAgent('selectSession',{sessionId:'session-one'}));assert.equal(foreign.error.code,'INVALID_SESSION');
    await real.locator('[data-owned="disconnect"]').click();await real.locator('.owned-status').filter({hasText:'disconnected'}).waitFor();await page.locator('[data-model-open]').click();
    await page.locator('[data-model-clear]').click();await page.locator('.model-config-status').filter({hasText:'尚未配置'}).waitFor();await page.locator('[data-model-close]').click();
+   await page.waitForFunction(()=>!document.querySelector('dialog[open]')&&!document.querySelector('.model-config-dialog'),null,{timeout:3000});
    assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);
    const denied=await app.evaluate(({ipcMain,BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return ipcMain._invokeHandlers.get('model-config:call')({sender:w.webContents,senderFrame:{url:w.webContents.getURL()}},'status');});assert.equal(denied.error.code,'PERMISSION_DENIED');
    const realDenied=await app.evaluate(({ipcMain,BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return ipcMain._invokeHandlers.get('real-agent:call')({sender:w.webContents,senderFrame:{url:w.webContents.getURL()}},'status');});assert.equal(realDenied.error.code,'PERMISSION_DENIED');
@@ -226,6 +228,7 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    const afterLayout=await outputLength();assert.ok(afterLayout>parkedAfter,`layout ${parkedAfter}->${afterLayout}`);
    assert.equal((await ownedStatus()).data.conversation.requestId,pending);assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),text);
    const metrics=await synthetic.locator('.agent-main').evaluate(n=>({cw:n.clientWidth,sw:n.scrollWidth}));assert.ok(metrics.sw<=metrics.cw+1);
+   await page.waitForFunction(()=>!document.querySelector('[data-agent-view="synthetic"] [data-owned="cancel"]').disabled);
    await synthetic.locator('[data-owned="cancel"]').click();await waitState(async()=>!!(await window.workbench.ownedAgent('status')).data.conversation?.canSend);const canceled=(await ownedStatus()).data.conversation.requestId;await page.waitForTimeout(400);assert.equal((await ownedStatus()).data.conversation.requestId,canceled);
    await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setContentSize(872,580);w.webContents.setZoomFactor(1);});await page.waitForTimeout(200);
    await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();await page.waitForTimeout(200);
@@ -238,7 +241,7 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    await selectMode('real');const configOpen=real.locator('[data-model-open]');await configOpen.scrollIntoViewIfNeeded();assert.equal(await configOpen.isVisible(),true);const configBox=await configOpen.boundingBox();assert.ok(configBox.y>=panel.y-1&&configBox.y+configBox.height<=panel.y+panel.height+1,JSON.stringify({configBox,panel}));
    await configOpen.click();await page.locator('dialog[open]').waitFor();assert.equal(await page.locator('.model-config-dialog').count(),1);
    await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://narrow.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('narrow-test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('narrow-fake-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();
-   await page.locator('[data-model-close]').click();await page.waitForFunction(()=>!document.querySelector('dialog[open]'),null,{timeout:3000});assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);await selectMode('synthetic');
+   await page.locator('[data-model-close]').click();await page.waitForFunction(()=>!document.querySelector('dialog[open]')&&!document.querySelector('.model-config-dialog'),null,{timeout:3000});assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);await selectMode('synthetic');
    await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setMinimumSize(320,400);w.setContentSize(390,800);w.webContents.setZoomFactor(1);});await page.waitForTimeout(250);
    await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();await page.waitForTimeout(200);
    const mobilePanel=await page.locator('[data-module="agent"]').boundingBox();assert.ok(mobilePanel.height>=290&&mobilePanel.height<=310,JSON.stringify(mobilePanel));
@@ -264,7 +267,8 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    await page.getByLabel('验证消息',{exact:true}).fill(`[tool:time_propose_changes]${args}`);await synthetic.locator('[data-owned="send"]').click();
    await waitState(async()=>{const r=await window.workbench.businessTools('proposals',{mode:'synthetic-validation'});return r.ok&&r.data.proposals.length>0;});
    assert.ok((await synthetic.locator('.owned-proposals').textContent()).includes('未批准提案'));
-   assert.equal(await synthetic.locator('.owned-proposals button').count(), 0);
+   assert.equal(await synthetic.locator('.owned-proposals button').count(), 1);
+   assert.equal((await synthetic.locator('.owned-proposals button').first().textContent()), '审核完整提案');
    const toolNegative = await page.evaluate(async()=>({ execute: await window.workbench.businessTools('execute',{mode:'synthetic-validation'}), tool: await window.workbench.businessTools('tool',{mode:'synthetic-validation'}) }));
    assert.equal(toolNegative.execute.error.code, 'INVALID_REQUEST'); assert.equal(toolNegative.tool.error.code, 'INVALID_REQUEST');
 
@@ -322,9 +326,96 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    await sendTool(`[tool:time_revise_proposal]{"id":"${proposalId}","expectedRevision":1,"changes":[{"entityType":"todo","op":"create","after":{"title":"P4 notes revised"}}]}`);
    const revised=await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}));
    assert.equal(revised.data.proposals[0].revision,2); assert.equal(revised.data.proposals[0].stale,false);
-   assert.equal(await synthetic.locator('.owned-proposals button').count(),0);
+   assert.equal(await synthetic.locator('.owned-proposals button').count(),1);
    const denied=await page.evaluate(async()=>({execute:await window.workbench.businessTools('execute',{mode:'synthetic-validation'}),tool:await window.workbench.businessTools('tool',{mode:'synthetic-validation'})}));
    assert.equal(denied.execute.error.code,'INVALID_REQUEST'); assert.equal(denied.tool.error.code,'INVALID_REQUEST');
+  });
+  await check('business-tools-full-review-execute-calendar-refresh-and-precise-undo',async()=>{
+   await selectMode('synthetic');if((await ownedStatus()).data.phase!=='connected')await connectOwned();
+   await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]});});
+   let state=await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}));
+   if(!state.data.granted){await synthetic.locator('[data-owned="authorizeTools"]').click();await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted;});}
+   const today=localDate().today;
+   const snapshot=async()=>page.evaluate(async today=>(await window.workbench.time('snapshot',{today,sortBy:'priority'})).data,today);
+   let current=await snapshot();const semesterId=current.state.semester.id;
+   const template=await page.evaluate(async({semesterId,revision})=>window.workbench.time('mutate',{semesterId,expectedRevision:revision,idempotencyKey:crypto.randomUUID(),changes:[{entityType:'todo',op:'create',after:{title:'P5-03 审核模板'}}]}),{semesterId,revision:current.state.revision});
+   assert.equal(template.ok,true,JSON.stringify(template));
+   const todoId=template.data.changes[0].entityId;
+   // The template mutation advanced the business revision; authorize the exact
+   // revision the model proposal must be reviewed against.
+   await synthetic.locator('[data-owned="authorizeTools"]').click();
+   await waitState(async revision=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.revision===revision;},(await snapshot()).state.revision);
+   current=await snapshot();const todo=current.state.todos.find(item=>item.id===todoId),date=current.dates[0];
+   const args=JSON.stringify({semesterId,changes:[
+    {entityType:'todo',entityId:todoId,op:'update',baseVersion:todo.version,after:{title:'P5-03 执行批次'}},
+    {entityType:'schedule',op:'create',after:{todoId,date,startPeriod:8,endPeriod:9}},
+   ]});
+   const existingIds=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.map(p=>p.id);
+   await page.getByLabel('验证消息',{exact:true}).fill(`[tool:time_propose_changes]${args}`);await synthetic.locator('[data-owned="send"]').click();
+   await waitState(async ids=>{const r=await window.workbench.businessTools('proposals',{mode:'synthetic-validation'});return r.ok&&r.data.proposals.some(p=>!ids.includes(p.id));},existingIds);
+   const pending=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.find(p=>!existingIds.includes(p.id));
+   await page.waitForTimeout(300);
+   await page.evaluate(id=>document.querySelector(`[data-agent-view="synthetic"] .owned-proposals [data-owned="reviewProposal"][data-id="${id}"]`).click(),pending.id);
+   await synthetic.locator('.owned-review-card').waitFor();
+   const reviewText=await synthetic.locator('.owned-review-card').textContent();
+   assert.ok(reviewText.includes('完整 canonical 哈希'),reviewText.slice(0,300));
+   assert.ok(reviewText.includes(pending.canonicalContentHash));
+   assert.ok(reviewText.includes('before:')&&reviewText.includes('after:'));
+   assert.ok(reviewText.includes('未知耗时'));
+   assert.equal(await synthetic.locator('.owned-review-change').count(),2);
+   const beforeRevision=(await snapshot()).state.revision;
+   await synthetic.locator('.owned-review-actions [data-owned="approveExecute"]').click();
+   await page.waitForFunction(async({revision,title,today})=>{const s=await window.workbench.time('snapshot',{today,sortBy:'priority'});return s.ok&&s.data.state.revision>revision&&s.data.state.todos.some(t=>t.title===title);},{revision:beforeRevision,title:'P5-03 执行批次',today});
+   await page.locator('.todo-row').filter({hasText:'P5-03 执行批次'}).waitFor();
+   await page.locator('.calendar-block').filter({hasText:'P5-03 执行批次'}).waitFor();
+   await synthetic.locator('.owned-executions').filter({hasText:'已执行时间批次'}).waitFor();
+   const executedRevision=(await snapshot()).state.revision;
+   await synthetic.locator('[data-owned="revokeTools"]').click();
+   await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted===false;});
+   await synthetic.locator('.owned-executions').filter({hasText:'已执行时间批次'}).waitFor();
+   assert.equal(await synthetic.locator('.owned-executions [data-owned="undoPreview"]').count(),1);
+   await synthetic.locator('.owned-executions [data-owned="undoPreview"]').first().click();
+   await synthetic.locator('.owned-undo').waitFor();
+   assert.ok((await synthetic.locator('.owned-undo').textContent()).includes('可恢复'));
+   await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;});
+   await synthetic.locator('.owned-undo [data-owned="undoConfirm"]').click();
+   await page.waitForFunction(async({revision,id,today})=>{const s=await window.workbench.time('snapshot',{today,sortBy:'priority'});return s.ok&&s.data.state.revision>revision&&s.data.state.todos.find(t=>t.id===id)?.title==='P5-03 审核模板'&&!s.data.state.schedules.some(x=>x.todoId===id);},{revision:executedRevision,id:todoId,today});
+   assert.equal(await page.locator('.calendar-block').filter({hasText:'P5-03 执行批次'}).count(),0);
+   assert.equal((await page.locator('.todo-row').filter({hasText:'P5-03 审核模板'}).count())>=1,true);
+   assert.equal((await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}))).data.granted,false);
+   const deniedReview=await page.evaluate(id=>window.workbench.businessTools('review',{mode:'synthetic-validation',proposalId:id}),pending.id);
+   assert.equal(deniedReview.error.code,'PERMISSION_DENIED');
+   const beforeTool=await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}));
+   assert.equal(beforeTool.data.granted,false);
+   await page.getByLabel('验证消息',{exact:true}).fill(`[tool:time_propose_changes]${JSON.stringify({semesterId,changes:[{entityType:'todo',op:'create',after:{title:'P5-03 撤权后模型提案'}}]})}`);
+   await synthetic.locator('[data-owned="send"]').click();
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.data.conversation.canSend;});
+   const afterTool=await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}));
+   assert.equal(afterTool.data.granted,false);assert.equal(afterTool.data.proposals.length,0);
+   assert.ok(!(await snapshot()).state.todos.some(t=>t.title==='P5-03 撤权后模型提案'));
+   const forged=await page.evaluate(()=>window.workbench.businessTools('review',{mode:'synthetic-validation',proposalId:'x',approved:true}));
+   assert.equal(forged.error.code,'INVALID_REQUEST');
+   // Stale review: an external business revision change invalidates the human
+   // review before native confirmation; no business data may be written.
+   await synthetic.locator('[data-owned="authorizeTools"]').click();
+   await waitState(async revision=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.revision===revision;},(await snapshot()).state.revision);
+   current=await snapshot();
+   const args2=JSON.stringify({semesterId,changes:[{entityType:'todo',entityId:todoId,op:'update',baseVersion:current.state.todos.find(t=>t.id===todoId).version,after:{title:'P5-03 过期审核'}}]});
+   const staleIds=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.map(p=>p.id);
+   await page.getByLabel('验证消息',{exact:true}).fill(`[tool:time_propose_changes]${args2}`);await synthetic.locator('[data-owned="send"]').click();
+   await waitState(async ids=>{const r=await window.workbench.businessTools('proposals',{mode:'synthetic-validation'});return r.ok&&r.data.proposals.some(p=>!ids.includes(p.id));},staleIds);
+   const staleProposal=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.find(p=>!staleIds.includes(p.id));
+   await page.waitForTimeout(300);
+   await page.evaluate(id=>document.querySelector(`[data-agent-view="synthetic"] .owned-proposals [data-owned="reviewProposal"][data-id="${id}"]`).click(),staleProposal.id);await synthetic.locator('.owned-review-card').waitFor();
+   current=await snapshot();
+   const external=await page.evaluate(async({semesterId,revision})=>window.workbench.time('mutate',{semesterId,expectedRevision:revision,idempotencyKey:crypto.randomUUID(),changes:[{entityType:'todo',op:'create',after:{title:'P5-03 外部修订'}}]}),{semesterId,revision:current.state.revision});
+   assert.equal(external.ok,true,JSON.stringify(external));
+   await synthetic.locator('.owned-review-actions [data-owned="approveExecute"]').click();
+   await synthetic.locator('.owned-status').filter({hasText:'REVIEW_STALE'}).waitFor();
+   const unchanged=(await snapshot()).state.todos.find(t=>t.id===todoId);
+   assert.equal(unchanged.title,'P5-03 审核模板');
+   assert.ok(!(await page.locator('.todo-row').allTextContents()).join(' ').includes('P5-03 过期审核'));
+   const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'p5-03-review-execute-undo.png'),Buffer.from(png,'base64'),{flag:'wx'});
   });
   await check('business-tools-real-mode-shared-authorization',async()=>{
    const config=await page.evaluate(()=>window.workbench.modelConfig('configure',{baseURL:'https://model.invalid/v1',model:'test-model',apiKey:'fake-test-secret',contextWindow:32768,maxTokens:1024}));

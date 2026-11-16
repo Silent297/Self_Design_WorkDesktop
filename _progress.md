@@ -4,6 +4,21 @@
 
 ## 目标
 
+## P5-03 当前实施（T0095）
+
+2026-11-16 by qoder：用户要求继续 P5-03；T0095/E0244 已认领为唯一项目写入者。只在隔离合成 SQLite/假配置/确定性官方适配器上继续；不访问真实 WorkSpace、旧业务库、原 DSH home/sessions/config/凭据，不发真实 provider 请求。
+
+- [x] 完整 canonical 审核：主进程返回 id/revision/全量 canonicalHash、每项 before/after、基线/冲突和未知耗时；reviewDigest 绑定同一完整内容，2 MiB 上限拒绝批准，不把 P5-02 有界模型摘要当人工审核。2026-11-16 by qoder → `src/main/time/workbench.cjs`、`src/main/agent/approval-controller.cjs`。
+- [x] 批准绑定：审核 nonce 绑定当前 host/session/mode/model scope/service epoch/grant generation/active 学期/业务 revision 与提案 id/revision/hash；native 确认前后重验，变化即作废。2026-11-16 by qoder → `tests/p5/approval.test.cjs`。
+- [x] 反馈改版与批准后撤回：模型 revise 保持 pending，r1→r2 旧审核不能执行；已批准仅走可信人类撤回动作再改版。2026-11-16 by qoder → `src/main/time/workbench.cjs` `withdraw`。
+- [x] 幂等执行与刷新：复用 P2 approve/execute/undo；确定性幂等键、持久 execution 对账；成功触发既有 time 事件/日历待办刷新，重复点击/结果丢失/重连不重复写。2026-11-16 by qoder → Electron 检查 `business-tools-full-review-execute-calendar-refresh-and-precise-undo`。
+- [x] 人类撤销：仅当前 Session+active 学期的自有时间批次；预览受影响实体版本/关系，冲突拒绝覆盖，保留审计和用户改动；无关 revision 变化不阻断撤销；撤 grant 后仍可正常撤销。2026-11-16 by qoder → `tests/p5/approval.test.cjs`。
+- [x] 来源与持久记录：schema v4 `proposal_sources`/`approvals`/`executions.approval_id`；origin/last 来源身份与历史 generation/epoch 分离；无来源 legacy fail closed；跨 Session/mode 不串。2026-11-16 by qoder → `src/main/storage/database.cjs`、`src/main/agent/business-tools.cjs`。
+- [x] 首轮历史（已被最终结果取代，不用于最终验收）：P5 159/159、P2 142/142、P3/P4 128/128、Electron 22/22、host 13/13、recovery 9/9、service 3/3、ASAR 4/4；原始证据保留在 `_work/p5/p5-03-acceptance-1794797577/`。
+- [x] 2026-11-16 by qoder 三组 mustfix + host 同来源收紧：M1 receipt 只认 proposalId+durable approval+revision/hash/source；M2a source-bearing agent 的 get/revise/list 按 origin/last mode+stable host+Session 隔离；M2b legacy revise 不再伪 origin；M3 UI history/undo 不依赖模型 grant；receipt/history/undo 加当前稳定 owner host；C 扩 null context `DISCONNECTED` 与同 stable host/new epoch/grant none 只读 receipt。P5 166/166、P2 142/142、P3/P4 128/128、Electron 22/22（59 源哈希）；mustfix pre/post 与 suite before/after 在 `_work/p5/p5-03-mustfix-1794799501/`。
+- [x] 2026-11-16 by qoder phase2 final 受影响验收：Agent 22 组（1 runner + 21 UI，59 源哈希，`1794801738576-093d01b4`）、恢复 UI 21 哈希（`1794801952843-ccf2c94e`）、ASAR 4/4（34 source/32 payload，`1794801973792-f4a457ce`）、P2/P3P4 真实 before→TAP/exit→after 复用（hash 当前）、host/recovery/service source 未变复用；最终目录 `_work/p5/p5-03-final-1794801685/`；docs 已统一计数/哈希/路径。两路代码/最终事实复核通过，零剩余 mustfix/hash/count/包差异。
+- [x] 2026-11-16 by qoder 最终证据复核通过并获父授权：T0095 done/board/check、本轮唯一 local Git 提交（不 push/amend/rewrite）；保留上述 166/23、Agent 22=1 runner+21 UI、ASAR 34 source/32 payload 口径，不预先自嵌提交哈希。
+
 ## P5-01B-5C 完成记录（T0093）
 
 2026-11-14 by codex：用户授权本轮实现有界持久历史分页与人工中断恢复；T0093/E0237 已认领为唯一项目写入者。除文档/进度/台账/看板外，本轮修改了历史、恢复、UI 和验证代码。未发送真实提供商请求，未访问原 DSH 会话/配置/凭据、真实笔记或旧业务库。最终独立复核与收工通知前不标 done、不提交。
