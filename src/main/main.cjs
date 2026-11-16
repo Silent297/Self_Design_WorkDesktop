@@ -239,7 +239,6 @@ function createWindow() {
           || allowed.some(key => key !== 'mode' && !optional.includes(key) && input[key] === undefined)) {
           return businessError('INVALID_REQUEST');
         }
-        if (input.reviewId !== undefined && method !== 'execute') return businessError('INVALID_REQUEST');
         return approvals[method](input);
       }
       if (method === 'authorize') {

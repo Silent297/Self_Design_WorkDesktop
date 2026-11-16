@@ -112,6 +112,10 @@ test('notes proposal review executes exact bytes and undo restores BOM/CRLF', as
     assert.ok(executeDialog.detail.includes(p.files[0].baseHash) && executeDialog.detail.includes(p.files[0].afterHash), executeDialog.detail);
     assert.ok(executeDialog.detail.includes('笔记根 identity：') && executeDialog.detail.includes('privateRoot identity：') && executeDialog.detail.includes('noteScopeDigest：'));
     assert.equal(executeDialog.detail.includes('笔记根 identity：无'), false);
+    assert.ok(executeDialog.detail.includes(`笔记根 identity：${review.data.proposal.fileScope.root}`));
+    assert.ok(executeDialog.detail.includes(`privateRoot identity：${review.data.proposal.fileScope.privateRoot}`));
+    assert.ok(executeDialog.detail.includes(`noteScopeDigest：${review.data.scope.noteScopeDigest}`));
+    assert.ok(executeDialog.detail.includes(`${p.files[0].path} ${p.files[0].baseHash}→${p.files[0].afterHash}`));
     const after = readFile(f);
     assert.equal(after.encoding, 'utf8-bom'); assert.equal(after.newline, 'crlf');
     assert.equal(after.body, '# 新内容\r\nline\r\n');
@@ -253,7 +257,13 @@ test('hard-kill after first file is recognized on reopen and human recovery comp
     assert.equal(preview.data.preview.files.length, 2);
     const recovered = controller.recover({ mode: 'synthetic-validation', executionId, recoveryId: preview.data.recoveryId });
     assert.equal(recovered.ok, true, JSON.stringify(recovered));
-    assert.ok(dialogs.some(d => d.detail.includes('a.md') && d.detail.includes('before') && d.detail.includes('根 identity') && d.detail.includes('privateRoot identity')));
+    const recoveryDialog = dialogs[dialogs.length - 1];
+    for (const file of preview.data.preview.files) {
+      assert.ok(recoveryDialog.detail.includes(`${file.path} ${file.state} before ${file.beforeHash.slice(0, 16)} / after ${file.afterHash.slice(0, 16)}`), recoveryDialog.detail);
+    }
+    assert.ok(recoveryDialog.detail.includes(`根 identity：${preview.data.preview.roots.root}`));
+    assert.ok(recoveryDialog.detail.includes(`privateRoot identity：${preview.data.preview.roots.privateRoot}`));
+    assert.ok(recoveryDialog.detail.includes('a.md') && recoveryDialog.detail.includes('before') && recoveryDialog.detail.includes('根 identity') && recoveryDialog.detail.includes('privateRoot identity'));
     const recoveredDb = new DatabaseSync(path.join(dir, 'time.sqlite'));
     try {
       assert.equal(recoveredDb.prepare('SELECT status,direction FROM file_operations WHERE execution_id=?').get(executionId).status, 'recovered');
@@ -472,6 +482,11 @@ test('partial journal after an external edit rejects recovery and preserves both
     fs.writeFileSync(path.join(f.root, 'b.md'), userBytes);
     const preview = controller.recoveryPreview({ mode: f.ctx.mode, executionId });
     assert.equal(preview.ok, true, JSON.stringify(preview));
+    const bFile = preview.data.preview.files.find(file => file.path === 'b.md');
+    assert.equal(bFile.state, 'conflict');
+    assert.equal(bFile.currentHash, digest(userBytes));
+    const aFile = preview.data.preview.files.find(file => file.path === 'a.md');
+    assert.equal(aFile.state, 'after');
     const recover = controller.recover({ mode: f.ctx.mode, executionId, recoveryId: preview.data.recoveryId });
     assert.equal(recover.ok, false);
     assert.ok(['EXTERNAL_CHANGE', 'CONFLICT'].includes(recover.error.code), JSON.stringify(recover));

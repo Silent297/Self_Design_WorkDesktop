@@ -266,6 +266,28 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     // Human history/undo follows the current connected Session and active
     // semester, not the model grant. Review/approve remain grant-gated.
     if (state?.phase !== 'connected' || !state?.selectedSessionId) return;
+    const approved = executions.filter(item => item.status === 'approved' && !item.executionId);
+    if (approved.length) {
+      const heading = document.createElement('h4'); heading.textContent = '已批准待执行（仅当前 Session 与学期）';
+      box.append(heading);
+      for (const item of approved) {
+        const card = document.createElement('article'); card.className = 'owned-execution owned-approved';
+        const title = document.createElement('strong');
+        title.textContent = `提案 ${String(item.id).slice(0, 8)} · r${item.revision} · 已批准待执行`;
+        const meta = document.createElement('small');
+        meta.textContent = `变更 ${item.changeCount} 项${item.stale ? ' · 基线已变化，审核时会显示冲突或陈旧状态' : ''}`;
+        const action = document.createElement('button');
+        action.textContent = '审核/撤回'; action.title = '打开完整审核后可撤回该批准';
+        action.dataset.owned = 'reviewProposal'; action.dataset.id = item.id;
+        action.disabled = busy || !business?.granted;
+        card.append(title, meta, action);
+        if (!business?.granted) {
+          const hint = document.createElement('small'); hint.textContent = '需重新授权后才能审核/撤回。';
+          card.append(hint);
+        }
+        box.append(card);
+      }
+    }
     const executed = executions.filter(item => item.execution && ['applied', 'undone', 'undo_conflict', 'needs_recovery'].includes(item.status));
     if (executed.length) {
       const heading = document.createElement('h4'); heading.textContent = '已执行时间批次（仅当前 Session 与学期）';

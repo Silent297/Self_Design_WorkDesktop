@@ -1,5 +1,6 @@
 const {_electron}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {randomUUID,createHash}=require('node:crypto'),{spawnSync}=require('node:child_process');
+const {DatabaseSync}=require('node:sqlite');
 const {root,prepare}=require('../p3/runtime.cjs'),{fixture}=require('../../tests/p5/fixture.cjs');
 const runDir=path.join(root,'_work/p5',`p5-01b5b-desktop-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/gateway-agent.js','src/renderer/owned-agent.js','src/renderer/notes.js','src/renderer/model-config.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','scripts/p3/verify-layout.cjs','scripts/p3/verify-overall.cjs','package.json','dist/renderer.js'];
@@ -19,6 +20,65 @@ let app,page,host,failure;
 const waitState=async(fn,arg)=>{const deadline=Date.now()+15000;while(!await page.evaluate(fn,arg)){if(Date.now()>deadline)throw Error('async Agent state deadline');await new Promise(r=>setTimeout(r,25));}};
 const waitStateLong=async(fn,arg,ms=45000)=>{const deadline=Date.now()+ms;while(!await page.evaluate(fn,arg)){if(Date.now()>deadline)throw Error('async Agent state long deadline');await new Promise(r=>setTimeout(r,25));}};
 const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m.setDate(d.getDate()-weekday);const iso=x=>[x.getFullYear(),String(x.getMonth()+1).padStart(2,'0'),String(x.getDate()).padStart(2,'0')].join('-');return{today:iso(d),monday:iso(m)};};
+// Test-only setup for the approved/no-execution product state. It writes the
+// isolated profile DB directly; the review/withdraw actions under test still
+// go through the real renderer -> preload -> main IPC path.
+const seedApprovedProposal=async proposalId=>{
+  const userData=await app.evaluate(({app})=>app.getPath('userData'));
+  const db=new DatabaseSync(path.join(userData,'time-workbench.sqlite'));
+  try{
+    const row=db.prepare('SELECT id,revision,content_hash,session_id,semester_id FROM proposals WHERE id=?').get(proposalId);
+    assert.ok(row,'proposal row exists');
+    const source=db.prepare('SELECT * FROM proposal_sources WHERE proposal_id=?').get(proposalId);
+    assert.ok(source,'proposal source exists');
+    const approvalId=randomUUID(),executionsBefore=db.prepare('SELECT COUNT(*) AS n FROM executions').get().n;
+    const now=new Date().toISOString();
+    db.prepare("UPDATE proposals SET status='approved',approved_by='user',approved_at=? WHERE id=?").run(now,proposalId);
+    db.prepare(`INSERT INTO approvals
+      (id,proposal_id,revision,content_hash,review_digest,review_version,source_mode,source_host_id,
+       source_session_id,source_semester_id,grant_generation,service_epoch,approval_source,approved_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(approvalId,row.id,row.revision,row.content_hash,
+      'sha256:'+'b'.repeat(64),1,source.origin_mode,source.origin_host_id,source.origin_session_id,
+      row.semester_id,Math.max(1,source.origin_generation),0,'test-seed',now);
+    return {approvalId,executionsBefore,revision:row.revision,contentHash:row.content_hash};
+  } finally {db.close();}
+};
+// Create a pending proposal through the real trusted workbench API on the
+// isolated profile DB (test-only setup), so the UI case can seed the approved
+// state without adding any production approve/debug IPC.
+const createFixtureProposal=async title=>{
+  const status=await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}));
+  assert.equal(status.ok,true,JSON.stringify(status));assert.equal(status.data.granted,true,JSON.stringify(status.data));
+  const userData=await app.evaluate(({app})=>app.getPath('userData'));
+  return app.evaluate(async (_electron,{dbPath,workbenchPath,sessionId,hostId,semesterId,title})=>{
+    const {createTimeWorkbench}=process.mainModule.require(workbenchPath);
+    const workbench=createTimeWorkbench({filename:dbPath});
+    try{
+      const agent=workbench.createAgent({sessionId,semesterIds:[semesterId],notePaths:[],
+        source:{mode:'synthetic-validation',hostId,generation:1,serviceEpoch:0}});
+      return agent.propose({semesterId,changes:[{entityType:'todo',op:'create',after:{title}}]});
+    } finally {workbench.close();}
+  },{dbPath:path.join(userData,'time-workbench.sqlite'),workbenchPath:path.join(root,'src/main/time/workbench.cjs'),
+    sessionId:status.data.sessionId,hostId:status.data.hostId,semesterId:status.data.semesterId,title});
+};
+const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
+  const status=await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}));
+  assert.equal(status.ok,true,JSON.stringify(status));assert.equal(status.data.granted,true,JSON.stringify(status.data));
+  const userData=await app.evaluate(({app})=>app.getPath('userData'));
+  return app.evaluate(async (_electron,{dbPath,workbenchPath,notesPath,notesRoot,privateRoot,sessionId,hostId,semesterId,baseHash,after})=>{
+    const {createTimeWorkbench}=process.mainModule.require(workbenchPath);
+    const {createNotes}=process.mainModule.require(notesPath);
+    const notes=createNotes({root:notesRoot,privateRoot});
+    const workbench=createTimeWorkbench({filename:dbPath,notesProvider:()=>notes});
+    try{
+      const agent=workbench.createAgent({sessionId,semesterIds:[semesterId],notePaths:['selected.md'],
+        source:{mode:'synthetic-validation',hostId,generation:1,serviceEpoch:0}});
+      return agent.propose({semesterId,changes:[{entityType:'file',path:'selected.md',op:'update',baseHash,after}]});
+    } finally {workbench.close();}
+  },{dbPath:path.join(userData,'time-workbench.sqlite'),workbenchPath:path.join(root,'src/main/time/workbench.cjs'),
+    notesPath:path.join(root,'src/main/files/notes.cjs'),notesRoot,privateRoot,sessionId:status.data.sessionId,
+    hostId:status.data.hostId,semesterId:status.data.semesterId,baseHash,after});
+};
 (async()=>{
  const check=async(name,fn)=>{await fn();results.push({name,pass:true});console.log('PASS '+name);};
  try{
@@ -417,6 +477,64 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    assert.ok(!(await page.locator('.todo-row').allTextContents()).join(' ').includes('P5-03 过期审核'));
    const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'p5-03-review-execute-undo.png'),Buffer.from(png,'base64'),{flag:'wx'});
   });
+  await check('business-tools-approved-history-time-withdraw-via-main',async()=>{
+   await selectMode('synthetic');if((await ownedStatus()).data.phase!=='connected')await connectOwned();
+   await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]});});
+   const today=localDate().today,snapshot=async()=>page.evaluate(async today=>(await window.workbench.time('snapshot',{today,sortBy:'priority'})).data,today);
+   const before=await snapshot(),semesterId=before.state.semester.id;
+   await synthetic.locator('[data-owned="authorizeTools"]').click();
+   await waitState(async revision=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.revision===revision;},before.state.revision);
+   await page.waitForFunction(()=>!document.querySelector('[data-agent-view="synthetic"] [data-owned="send"]').disabled);
+   const proposalResult=await createFixtureProposal('P5-04 approved history withdraw');
+   assert.equal(proposalResult.ok,true,JSON.stringify(proposalResult));
+   const proposal=proposalResult.data;
+   const seeded=await seedApprovedProposal(proposal.id);
+   const negatives=await page.evaluate(()=>Promise.all([
+     window.workbench.businessTools('withdraw',{mode:'synthetic-validation',proposalId:'x'}),
+     window.workbench.businessTools('withdraw',{mode:'synthetic-validation',proposalId:'x',reviewId:'r',extra:1}),
+     window.workbench.businessTools('review',{mode:'synthetic-validation',proposalId:'x',reviewId:'r'})
+   ]));
+   assert.ok(negatives.every(r=>!r.ok&&r.error.code==='INVALID_REQUEST'),JSON.stringify(negatives));
+   await synthetic.locator('[data-owned="authorizeTools"]').click();
+   await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted;});
+   const readHistory=async()=>page.evaluate(()=>window.workbench.businessTools('history',{mode:'synthetic-validation'}));
+   let history=await readHistory();
+   if(!history.ok||!history.data.proposals.some(item=>item.id===proposal.id)){
+     const status=await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}));
+     fs.writeFileSync(path.join(runDir,'approved-history-debug.json'),JSON.stringify({proposal,seeded,status,history},null,2),{flag:'wx'});
+   }
+   assert.equal(history.ok,true,JSON.stringify(history));
+   const entry=history.data.proposals.find(item=>item.id===proposal.id);
+   assert.ok(entry,'approved proposal must appear in human history');
+   assert.equal(entry.status,'approved');assert.equal(entry.executionId,null);
+   await synthetic.locator('.owned-executions').filter({hasText:'已批准待执行'}).waitFor();
+   assert.equal((await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.some(p=>p.id===proposal.id),false);
+   const card=synthetic.locator(`.owned-executions [data-owned="reviewProposal"][data-id="${proposal.id}"]`);
+   assert.equal(await card.count(),1);assert.ok((await card.locator('..').textContent()).includes('审核/撤回'));
+   await app.evaluate(({dialog})=>{globalThis.__withdrawNativeCount=0;dialog.showMessageBoxSync=()=>{globalThis.__withdrawNativeCount++;return 1;};});
+   await card.click();await synthetic.locator('.owned-review-card').waitFor();
+   assert.ok((await synthetic.locator('.owned-review-card').textContent()).includes('状态 approved'));
+   await synthetic.locator('.owned-review-actions [data-owned="withdrawApproval"]').click();
+   await synthetic.locator('.owned-status').filter({hasText:'已撤回批准'}).waitFor();
+   assert.equal(await app.evaluate(()=>globalThis.__withdrawNativeCount),1);
+   const after=await snapshot();
+   assert.equal(after.state.revision,before.state.revision);
+   assert.ok(!after.state.todos.some(todo=>todo.title==='P5-04 approved history withdraw'));
+   assert.ok((await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.some(p=>p.id===proposal.id));
+   const userData=await app.evaluate(({app})=>app.getPath('userData'));
+   const db=new DatabaseSync(path.join(userData,'time-workbench.sqlite'));
+   try {
+     assert.equal(db.prepare('SELECT status FROM proposals WHERE id=?').get(proposal.id).status,'pending');
+     assert.equal(db.prepare('SELECT execution_id FROM approvals WHERE id=?').get(seeded.approvalId).execution_id,'superseded');
+     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM executions').get().n,seeded.executionsBefore);
+     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='withdraw_approval' AND target_id=?").get(proposal.id).n,1);
+   } finally {db.close();}
+   await page.getByLabel('验证消息',{exact:true}).fill(`[tool:time_revise_proposal]${JSON.stringify({id:proposal.id,expectedRevision:proposal.revision,changes:[{entityType:'todo',op:'create',after:{title:'P5-04 approved history revised'}}]})}`);
+   await synthetic.locator('[data-owned="send"]').click();
+   await waitState(async id=>{const r=await window.workbench.businessTools('proposals',{mode:'synthetic-validation'});return r.ok&&r.data.proposals.some(p=>p.id===id&&p.revision===2);},proposal.id);
+   assert.equal((await snapshot()).state.revision,before.state.revision);
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.ok&&r.data.conversation?.canSend;});
+  });
   await check('business-tools-notes-clean-checkpoint-refresh-and-undo',async()=>{
    const notesRoot=path.join(runDir,'p5-04-clean-checkpoint');fs.mkdirSync(notesRoot,{recursive:true});
    fs.writeFileSync(path.join(notesRoot,'selected.md'),'# clean base\n',{flag:'wx'});
@@ -426,6 +544,8 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    await page.locator('.notes-tree button[data-path="selected.md"]').waitFor({timeout:10000});
    await page.locator('.notes-tree button[data-path="selected.md"]').click();
    await page.locator('.notes-path').filter({hasText:'selected.md'}).waitFor();
+   assert.ok((await page.locator('.notes-editor .cm-content').first().textContent()).includes('# clean base'));
+   assert.equal(await page.locator('.notes-path').filter({hasText:'未保存'}).count(),0);
    const token=(await page.evaluate(()=>window.workbench.notes('status',{}))).data.token;
    const current=await page.evaluate(t=>window.workbench.notes('read',{token:t,path:'selected.md'}),token);
    await page.evaluate(({t,baseHash,baseBody})=>window.workbench.notes('checkpoint',{token:t,path:'selected.md',baseHash,baseBody,body:'# persisted draft\n'}),{t:token,baseHash:current.data.sha256,baseBody:current.data.body});
@@ -433,10 +553,17 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    assert.ok((await page.evaluate(t=>window.workbench.notes('checkpoints',{token:t}),token)).data.some(row=>row.path==='selected.md'));
    if(!(await synthetic.isVisible()))await page.locator('nav [data-action="open"][data-id="agent"]').click();
    await selectMode('synthetic');if((await ownedStatus()).data.phase!=='connected')await connectOwned();
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.ok&&r.data.conversation?.canSend;});
    let status=await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}));
    if(status.data.granted){await synthetic.locator('[data-owned="revokeTools"]').click();await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted===false;});}
    await synthetic.locator('[data-owned="authorizeTools"]').click();
-   await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.noteCount>=1;});
+   try {
+     await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.noteCount>=1;});
+   } catch(error) {
+     const debug=await page.evaluate(async()=>({status:await window.workbench.businessTools('status',{mode:'synthetic-validation'}),notes:await window.workbench.notes('status',{}),owned:await window.workbench.ownedAgent('status'),message:document.querySelector('[data-agent-view="synthetic"] .owned-status')?.textContent}));
+     fs.writeFileSync(path.join(runDir,'clean-authorize-debug.json'),JSON.stringify(debug,null,2),{flag:'wx'});
+     throw error;
+   }
    const existingIds=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.map(p=>p.id);
    await page.getByLabel('验证消息',{exact:true}).fill(`[tool:notes_propose_changes]${JSON.stringify({files:[{path:'selected.md',after:'# clean after\n'}]})}`);
    await synthetic.locator('[data-owned="send"]').click();
@@ -480,6 +607,7 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    const beforeDisk=fs.readFileSync(path.join(notesRoot,'selected.md'));
    if(!(await synthetic.isVisible()))await page.locator('nav [data-action="open"][data-id="agent"]').click();
    await selectMode('synthetic');if((await ownedStatus()).data.phase!=='connected')await connectOwned();
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.ok&&r.data.conversation?.canSend;});
    let status=await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}));
    if(status.data.granted){await synthetic.locator('[data-owned="revokeTools"]').click();await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted===false;});}
    await synthetic.locator('[data-owned="authorizeTools"]').click();
@@ -512,6 +640,74 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    await synthetic.locator('.owned-executions [data-owned="checkReceipt"]').first().click();
    await synthetic.locator('.owned-status').filter({hasText:'持久记录显示该批次已撤销'}).waitFor();
    if(!(await synthetic.isVisible()))await page.locator('nav [data-action="open"][data-id="agent"]').click();
+  });
+  await check('business-tools-approved-file-conflict-history-withdraw',async()=>{
+   const notesRoot=path.join(runDir,'p5-04-approved-file');fs.mkdirSync(notesRoot,{recursive:true});
+   fs.writeFileSync(path.join(notesRoot,'selected.md'),'# approved file base\\n',{flag:'wx'});
+   await app.evaluate(({dialog},parts)=>{dialog.showMessageBoxSync=()=>1;dialog.showOpenDialog=async(_p,o)=>o.properties?.includes('openDirectory')?{canceled:false,filePaths:[parts.root]}:{canceled:false,filePaths:[parts.selected]};},{root:notesRoot,selected:path.join(notesRoot,'selected.md')});
+   if(await page.locator('dialog.notes-leave-dialog[open]').count())await page.locator('dialog.notes-leave-dialog[open] [data-choice="discard"]').click();
+   await page.locator('nav [data-action="open"][data-id="notes"]').click();
+   await page.locator('[data-note="pick"]').click();
+   if(await page.locator('dialog.notes-leave-dialog[open]').count()){
+     await page.locator('dialog.notes-leave-dialog[open] [data-choice="discard"]').click();
+     await page.locator('[data-note="pick"]').click();
+   }
+   await page.locator('.notes-tree button[data-path="selected.md"]').waitFor({timeout:10000});
+   await page.locator('.notes-tree button[data-path="selected.md"]').click();
+   await page.locator('.notes-path').filter({hasText:'selected.md'}).waitFor();
+   if(!(await synthetic.isVisible()))await page.locator('nav [data-action="open"][data-id="agent"]').click();
+   await selectMode('synthetic');if((await ownedStatus()).data.phase!=='connected')await connectOwned();
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.ok&&r.data.conversation?.canSend;});
+   if((await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}))).data.granted){
+     await synthetic.locator('[data-owned="revokeTools"]').click();
+     await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted===false;});
+   }
+   await synthetic.locator('[data-owned="authorizeTools"]').click();
+   await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.noteCount===1;});
+   const token=(await page.evaluate(()=>window.workbench.notes('status',{}))).data.token;
+   const current=await page.evaluate(t=>window.workbench.notes('read',{token:t,path:'selected.md'}),token);
+   const userData=await app.evaluate(({app})=>app.getPath('userData'));
+   const privateRoot=path.join(userData,'notes-snapshots',createHash('sha256').update(notesRoot.toLowerCase()).digest('hex'));
+   const created=await createFileFixtureProposal({notesRoot,privateRoot,baseHash:current.data.sha256,after:'# approved file after\\n'});
+   assert.equal(created.ok,true,JSON.stringify(created));
+   const proposal=created.data,seeded=await seedApprovedProposal(proposal.id);
+   const userBytes=Buffer.from('# user replaced approved file\\n');
+   fs.writeFileSync(path.join(notesRoot,'selected.md'),userBytes);
+   await synthetic.locator('[data-owned="authorizeTools"]').click();
+   await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.noteCount===1;});
+   const history=await page.evaluate(()=>window.workbench.businessTools('history',{mode:'synthetic-validation'}));
+   const entry=history.data.proposals.find(item=>item.id===proposal.id);
+   assert.ok(entry,'approved file proposal must appear in human history');
+   assert.equal(entry.status,'approved');assert.equal(entry.executionId,null);
+   await synthetic.locator('.owned-executions').filter({hasText:'已批准待执行'}).waitFor();
+   const card=synthetic.locator(`.owned-executions [data-owned="reviewProposal"][data-id="${proposal.id}"]`);
+   assert.equal(await card.count(),1);
+   await app.evaluate(({dialog})=>{globalThis.__withdrawNativeCount=0;dialog.showMessageBoxSync=()=>{globalThis.__withdrawNativeCount++;return 1;};});
+   await card.click();await synthetic.locator('.owned-review-card').waitFor();
+   const reviewText=await synthetic.locator('.owned-review-card').textContent();
+   assert.ok(reviewText.includes('EXTERNAL_CHANGE'),reviewText.slice(0,500));
+   assert.ok(reviewText.includes('conflict'),reviewText.slice(0,500));
+   assert.equal(await synthetic.locator('.owned-review-actions [data-owned="approveExecute"]').count(),0);
+   await synthetic.locator('.owned-review-actions [data-owned="withdrawApproval"]').click();
+   await synthetic.locator('.owned-status').filter({hasText:'已撤回批准'}).waitFor();
+   assert.equal(await app.evaluate(()=>globalThis.__withdrawNativeCount),1);
+   assert.deepEqual(fs.readFileSync(path.join(notesRoot,'selected.md')),userBytes);
+   const pending=await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}));
+   assert.ok(pending.data.proposals.some(p=>p.id===proposal.id));
+   const db=new DatabaseSync(path.join(userData,'time-workbench.sqlite'));
+   try {
+     assert.equal(db.prepare('SELECT status FROM proposals WHERE id=?').get(proposal.id).status,'pending');
+     assert.equal(db.prepare('SELECT execution_id FROM approvals WHERE id=?').get(seeded.approvalId).execution_id,'superseded');
+     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM executions').get().n,seeded.executionsBefore);
+     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='withdraw_approval' AND target_id=?").get(proposal.id).n,1);
+   } finally {db.close();}
+   await page.getByLabel('验证消息',{exact:true}).fill(`[tool:notes_revise_proposal]${JSON.stringify({id:proposal.id,expectedRevision:proposal.revision,files:[{path:'selected.md',after:'# revised after conflict\\n'}]})}`);
+   await synthetic.locator('[data-owned="send"]').click();
+   await waitState(async id=>{const r=await window.workbench.businessTools('proposals',{mode:'synthetic-validation'});return r.ok&&r.data.proposals.some(p=>p.id===id&&p.revision===2);},proposal.id);
+   const revised=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.find(p=>p.id===proposal.id);
+   assert.equal(revised.files[0].baseHash,'sha256:'+createHash('sha256').update(userBytes).digest('hex'));
+   assert.deepEqual(fs.readFileSync(path.join(notesRoot,'selected.md')),userBytes);
+   await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.ok&&r.data.conversation?.canSend;});
   });
   await check('business-tools-real-mode-shared-authorization',async()=>{
    const config=await page.evaluate(()=>window.workbench.modelConfig('configure',{baseURL:'https://model.invalid/v1',model:'test-model',apiKey:'fake-test-secret',contextWindow:32768,maxTokens:1024}));

@@ -4,6 +4,16 @@
 
 ## 目标
 
+## P5-04 末轮独立复核（T0097）
+
+2026-11-16 by codex：用户确认子 Agent 已可正常启动并要求继续。以干净提交 `96e184d` 为复核基线，T0097/E0248 已登记；两位 Qoder DeepSeek-Flash/high 子 Agent 使用用户默认 1M 上下文，分别只读复核代码与最终证据。主 Agent 协调，未开放真实数据或提供商应用请求。
+
+- [x] 2026-11-16 by codex：两路独立基线复核完成；计数/哈希/载荷一致，但代码未通过。发现 A：main 误拒 withdraw.reviewId；B：approved 无 execution 提案缺少界面审核/撤回入口。两项已交唯一写入者集中修正，另补冲突预览与 native 身份/digest 精确值断言；原报告保留于 `_work/p5/p5-04-followup-review/`。
+- [x] 2026-11-16 by codex：唯一写入者修复 A/B，并补正 native noteScopeDigest 实际值及 F1/F2/F3。新增 time/file approved-noexecution 历史→fresh 审核→真实 main/preload/native 撤回用例，负向 exact 字段校验保留；pending/superseded/audit、无新执行/业务写、用户字节和后续 r2 均已断言。c7 post-fix 独立代码通过，462 最终运行时证据清零。
+- [x] 2026-11-16 by codex：新 Node/Electron 各 185/185（file19、approval23），Agent 26=1 runner+25 UI/63 source；P3/P4 128/128 有独立49源真实 before→TAP/exit→after，Recovery UI21 当前；ASAR4/4、34 source/32 payload 与当前源码及隔离安装副本逐字节一致，包 SHA `8665d8ac634155d54d2056a3293b8277b808afc21ddec3e0ed9d97e664d5ba4a`。P2 142按18源未变复用，host/recovery/service13/9/3按16/15/12源未变复用，不冒称重跑。
+- [x] 2026-11-16 by codex：最终聚合 `_work/p5/p5-04-followup-review/t97-final-manifest.json`，代码独立报告 `code-review-postfix.md`、最终证据报告 `evidence-review-final.md` 同目录。旧96基线185/24及失败/旧清单保留；7个非阻塞仅记录未宣全修，真实provider/native外观/完整Electron硬杀文件恢复GUI仍未验收。文档与交接已同步，同T0097由E0249（codex）销账并刷新看板；共享check仍是其他项目既有ERR7/WARN0，本批无新增。按既有授权收尾本轮唯一local提交，实际提交结果见Git，不push/amend。
+- [x] 2026-11-16 by codex：已准备 `docs/P6-01预检准备.md`，确认 preview 会写目标批次，后续使用隔离目标。源路径及只读权限仍待用户明确，推荐不含 AI/会话/密钥的业务专用 v3 导出；未读取真实迁移源、未迁移/安装，预检本身未执行。
+
 ## P5-04 最终补验与交接（T0096）
 
 2026-11-16 by codex：前期 qoder 实现与两路独立审查后，DF 子会话及新上下文连续启动失败；主 Agent 接管最后界面断言和确定性核验。原实施行保留为历史，最终数量与边界以本段及验收文档为准。
