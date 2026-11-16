@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { Storage } = require('../storage/database.cjs');
-const { createNotes, relative } = require('../files/notes.cjs');
+const { createNotes, relative, encode, decode } = require('../files/notes.cjs');
 const { createMigration } = require('../migration/service.cjs');
 const { repeatPlan } = require('./repeat.cjs');
 const { ServiceError, fail, check, object, text, integer, uuid, date, FIELDS, normalize,
@@ -37,8 +37,9 @@ function durationInfo(type, item) {
   return null;
 }
 
-function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
+function createTimeWorkbench({ filename, files = null, notesProvider = null, fault = () => {} }) {
   check(typeof filename === 'string' && filename.length > 0, 'An explicit database filename is required');
+  check(!(files && notesProvider), 'Use either explicit files or a notes provider, not both');
   const store = new Storage(filename);
   let notes;
   try {
@@ -80,8 +81,14 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
   };
   const reading = fn => exposed(fn, null, false);
   function noteService() {
-    if (!notes) fail('PERMISSION_DENIED', 'No note directory has been explicitly authorized');
-    return notes;
+    if (notes) return notes;
+    if (typeof notesProvider === 'function') {
+      let current;
+      try { current = notesProvider(); } catch { fail('PERMISSION_DENIED', 'No note directory has been explicitly authorized'); }
+      if (!current) fail('PERMISSION_DENIED', 'No note directory has been explicitly authorized');
+      return current;
+    }
+    fail('PERMISSION_DENIED', 'No note directory has been explicitly authorized');
   }
   const fileChanges = row => JSON.parse(row.changes_json).filter(c => c.entityType === 'file');
   function operation(id) {
@@ -165,12 +172,41 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     object(input, ['id']);
     const row = rowFor(input.id);
     binding({ id: row.id, revision: row.revision, contentHash: row.content_hash });
-    if (fileChanges(row).length) fail('PERMISSION_DENIED', 'File proposals are not reviewed in this phase');
     const state = load(row.semester_id);
     const previewData = JSON.parse(row.preview_json);
-    const executable = JSON.parse(row.changes_json);
+    const executable = JSON.parse(row.changes_json).filter(change => change.entityType !== 'file');
+    const rawFiles = fileChanges(row);
     const baseVersions = JSON.parse(row.base_versions_json);
-    const changes = (previewData.changes || []).map((change, seq) => {
+    const revisionPayload = store.db.prepare('SELECT payload_json FROM proposal_revisions WHERE proposal_id=? AND revision=?')
+      .get(row.id, row.revision);
+    const fileScope = revisionPayload ? (JSON.parse(revisionPayload.payload_json).fileScope ?? null) : null;
+    const previewChanges = previewData.changes || [];
+    const timeDiffs = previewChanges.filter(change => change.entityType !== 'file');
+    const fileDiffs = previewChanges.filter(change => change.entityType === 'file');
+    let filePreviews = null, fileConflict = null, fileChecks = [];
+    if (rawFiles.length) {
+      try {
+        if (!fileScope) fail('PROPOSAL_SOURCE_UNKNOWN', 'File proposal has no durable root/target scope');
+        noteService().validateRoots();
+        const roots = noteService().roots;
+        if (fileScope.root !== roots.root.identity || fileScope.privateRoot !== roots.privateRoot.identity) {
+          fail('PERMISSION_DENIED', 'Current note roots do not match the proposal scope');
+        }
+        if (fileScope.targets.length !== rawFiles.length
+          || !fileScope.targets.every(target => rawFiles.some(change => relative(change.path).toLowerCase() === target))) {
+          fail('CONFLICT', 'File proposal target set does not match its durable scope');
+        }
+        filePreviews = rawFiles.map(change => noteService().preview(change));
+        fileChecks = noteService().inspect(rawFiles);
+        const changed = fileChecks.filter(check => check.state !== 'before');
+        if (changed.length) fileConflict = { code: 'EXTERNAL_CHANGE',
+          message: 'A target note no longer matches the reviewed baseline', details: { files: changed } };
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error;
+        fileConflict = { code: error.code, message: error.message, details: error.details ?? {} };
+      }
+    }
+    const changes = timeDiffs.map((change, seq) => {
       const list = entityList(state, change.entityType);
       const current = change.entityId ? list.find(item => item.id === change.entityId) ?? null : null;
       const currentVersion = change.entityId ? store.clock(change.entityId)?.version ?? null : null;
@@ -182,10 +218,23 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
           : current !== null && current.version === change.baseVersion,
         duration };
     });
+    const files = rawFiles.map((change, seq) => {
+      const preview = filePreviews?.[seq] ?? null;
+      const check = fileChecks.find(item => item.path === change.path) ?? null;
+      return { seq, entityType: 'file', entityId: change.path, path: change.path, op: change.op,
+        baseHash: change.baseHash, afterHash: change.afterHash, encoding: change.encoding,
+        newline: change.newline, beforeBytes: preview?.beforeBytes ?? null,
+        afterBytes: preview?.afterBytes ?? null, preview,
+        currentHash: check?.currentHash ?? null, state: check?.state ?? 'unknown',
+        matchesBase: check?.state === 'before' };
+    });
     let dryRun;
     try {
-      const next = actions(clone(state), executable);
-      dryRun = { ok: true, changeCount: next.changes.length };
+      if (!executable.length) dryRun = { ok: true, changeCount: 0 };
+      else {
+        const next = actions(clone(state), executable);
+        dryRun = { ok: true, changeCount: next.changes.length };
+      }
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error;
       dryRun = { ok: false, conflict: { code: error.code, message: error.message, details: error.details ?? {} } };
@@ -196,7 +245,8 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     return { id: row.id, sessionId: row.session_id, semesterId: row.semester_id, revision: row.revision,
       contentHash: row.content_hash, hashScope: 'p2-full-canonical', status: row.status,
       baseRevision: row.base_revision, currentRevision: state.revision, stale: state.revision !== row.base_revision,
-      baseVersions, preview: previewData, changes, changeCount: changes.length,
+      baseVersions, preview: previewData, changes, files, fileChecks, fileConflict,
+      fileScope, changeCount: changes.length + files.length, timeChangeCount: changes.length, fileChangeCount: files.length,
       dryRun, unknownDurations, executionId: row.execution_id, source: sourceView(row.id) };
   }
   function expected(actual, version) {
@@ -287,16 +337,37 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     const fileInputs = changes.filter(c => c?.entityType === 'file');
     const paths = fileInputs.map(c => relative(c.path).toLowerCase());
     check(new Set(paths).size === paths.length, 'Duplicate file paths in a proposal');
+    if (fileInputs.length) {
+      const projectedFiles = [];
+      for (const input of fileInputs) {
+        let format = { encoding: 'utf8', newline: 'lf' }, beforeBody = null, beforeBytes = 0;
+        if (input.op !== 'create') {
+          const current = noteService().read(input.path);
+          format = current; beforeBody = current.body; beforeBytes = noteService().byteLength(input.path);
+        }
+        const afterBytes = input.op === 'delete' ? null : encode(input.after, { encoding: format.encoding, newline: format.newline });
+        projectedFiles.push({ path: input.path, op: input.op, encoding: format.encoding,
+          newline: format.newline, before: beforeBody, after: afterBytes ? decode(afterBytes).body : null,
+          beforeBytes, afterBytes: afterBytes?.length ?? 0 });
+      }
+      const prospective = { files: projectedFiles, changes: changes.filter(change => change?.entityType !== 'file'),
+        preview: { summary: 'prospective review', warnings: [] } };
+      const serializedBytes = Buffer.byteLength(JSON.stringify(prospective), 'utf8') + 64 * 1024;
+      if (serializedBytes > 2 * 1024 * 1024) fail('REVIEW_TOO_LARGE', 'Review content exceeds the 2 MiB limit');
+    }
     const preparedFiles = fileInputs.map(c => noteService().prepare(c));
     const next = actions(before, changes.filter(c => c?.entityType !== 'file'), preparedFiles.length > 0);
     const review = next.changes.length ? preview(before, next.state) : { summary: '', warnings: [], changes: [] };
     for (const item of preparedFiles) review.changes.push({ entityType: 'file', entityId: item.path, op: item.op,
       before: { sha256: item.baseHash }, after: { sha256: item.afterHash }, baseVersion: null });
     review.summary = `${review.changes.length} changes`;
+    const fileScope = preparedFiles.length ? { root: noteService().roots.root.identity,
+      privateRoot: noteService().roots.privateRoot.identity, targets: paths } : null;
     return {
       sessionId, semesterId, baseRevision: before.revision,
       baseVersions: Object.fromEntries([before.semester, ...before.courses, ...before.todos, ...before.schedules].map(i => [i.id, i.version])),
       changes: [...next.changes, ...preparedFiles], preview: review,
+      ...(fileScope ? { fileScope } : {}),
     };
   }
   function saveRevision(id, revision, payload) {
@@ -317,9 +388,11 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     if (row.revision !== input.revision || row.content_hash !== input.contentHash) {
       fail('STALE_VERSION', 'Proposal revision or hash changed');
     }
+    const historical = store.db.prepare('SELECT content_hash,payload_json FROM proposal_revisions WHERE proposal_id=? AND revision=?').get(row.id, row.revision);
+    const storedPayload = historical ? JSON.parse(historical.payload_json) : null;
     const payload = { sessionId: row.session_id, semesterId: row.semester_id, baseRevision: row.base_revision,
       baseVersions: JSON.parse(row.base_versions_json), changes: JSON.parse(row.changes_json), preview: JSON.parse(row.preview_json) };
-    const historical = store.db.prepare('SELECT content_hash,payload_json FROM proposal_revisions WHERE proposal_id=? AND revision=?').get(row.id, row.revision);
+    if (storedPayload?.fileScope) payload.fileScope = storedPayload.fileScope;
     if (hash({ id: row.id, revision: row.revision, ...payload }) !== row.content_hash
       || historical?.content_hash !== row.content_hash || historical.payload_json !== canonical(payload)) {
       fail('CONFLICT', 'Proposal content failed integrity verification');
@@ -341,8 +414,28 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     const exists = store.db.prepare('SELECT business_revision FROM semesters WHERE id=?').get(row.semester_id);
     return exists?.business_revision === row.base_revision;
   }
+  function fileProposalScope(row) {
+    const changes = fileChanges(row);
+    if (!changes.length) return null;
+    const revision = store.db.prepare('SELECT payload_json FROM proposal_revisions WHERE proposal_id=? AND revision=?')
+      .get(row.id, row.revision);
+    const scope = revision ? JSON.parse(revision.payload_json).fileScope : null;
+    if (!scope) fail('PROPOSAL_SOURCE_UNKNOWN', 'File proposal has no durable root/target scope');
+    noteService().validateRoots();
+    const roots = noteService().roots;
+    if (scope.root !== roots.root.identity || scope.privateRoot !== roots.privateRoot.identity) {
+      fail('PERMISSION_DENIED', 'Current note roots do not match the proposal scope');
+    }
+    if (scope.targets.length !== changes.length
+      || !scope.targets.every(target => changes.some(change => relative(change.path).toLowerCase() === target))) {
+      fail('CONFLICT', 'File proposal target set does not match its durable scope');
+    }
+    return { scope, changes };
+  }
   function validateFiles(row) {
-    noteService().preflight(fileChanges(row));
+    const checked = fileProposalScope(row);
+    if (!checked) return;
+    noteService().preflight(checked.changes);
   }
   function existingExecution(key, requestHash) {
     text(key, 200, 'idempotencyKey');
@@ -440,7 +533,7 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     let id = null;
     try {
       const start = store.transaction(() => {
-        object(input, ['id', 'revision', 'contentHash', 'idempotencyKey']);
+        object(input, ['id', 'revision', 'contentHash', 'idempotencyKey', 'approvalId']);
         const requestHash = hash({ kind: 'proposal', ...input });
         text(input.idempotencyKey, 200, 'idempotencyKey');
         const prior = store.db.prepare('SELECT * FROM executions WHERE idempotency_key=?').get(input.idempotencyKey);
@@ -452,9 +545,10 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
           return { receipt: JSON.parse(prior.result_json) };
         }
         store.assertWritable();
-        const row = binding(input, ['idempotencyKey']);
+        const row = binding(input, ['idempotencyKey', 'approvalId']);
         if (row.status !== 'approved' || row.approved_by !== 'user') fail('PERMISSION_DENIED', 'Current proposal has not been approved');
         if (!currentBase(row)) return { invalid: invalidate(row) };
+        const approval = approvalRecord(input, row);
         validateFiles(row);
         const before = load(row.semester_id);
         const all = JSON.parse(row.changes_json);
@@ -471,6 +565,8 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
         for (const c of items) store.db.prepare('INSERT INTO file_snapshots VALUES(?,?,?,?,?,?)')
           .run(randomUUID(), executionId, c.path, c.baseHash, c.beforeBlob, now);
         store.db.prepare("UPDATE proposals SET status='executing',execution_id=?,version=version+1 WHERE id=?").run(executionId, row.id);
+        store.db.prepare('UPDATE executions SET approval_id=? WHERE id=?').run(approval?.id ?? null, executionId);
+        linkApproval(approval, executionId);
         store.audit('user-approved-agent', 'file_intent', 'execution', executionId);
         return { executionId };
       });
@@ -485,7 +581,7 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       if (!id && !(error instanceof ServiceError) && !/database is locked|database is busy/i.test(error.message)) {
         try {
           store.transaction(() => {
-            const row = binding(input, ['idempotencyKey']);
+            const row = binding(input, ['idempotencyKey', 'approvalId']);
             if (row.status !== 'approved') return;
             const failedId = randomUUID();
             const now = new Date().toISOString();
@@ -555,6 +651,11 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
         store.assertWritable();
         if (execution.status !== 'applied') fail('CONFLICT', 'Only applied executions can be undone');
         const journal = operation(execution.id);
+        if (!journal) fail('CONFLICT', 'File execution journal is missing');
+        noteService().validateRoots();
+        if (journal.roots_json !== canonical(noteService().roots)) {
+          fail('PERMISSION_DENIED', 'Current note roots do not match the execution journal');
+        }
         const changes = JSON.parse(journal.files_json);
         noteService().preflight(changes, false, true);
         const inverse = inverseState(execution);
@@ -785,6 +886,11 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       return { id: row.id, sessionId: row.session_id, semesterId: row.semester_id,
         revision: row.revision, contentHash: row.content_hash, status: row.status, source: sourceView(row.id) };
     }),
+    proposalMetadata: reading(input => {
+      object(input, ['id']);
+      const row = rowFor(input.id);
+      return { ...baseProposalView(row), source: sourceView(row.id) };
+    }),
     reject: exposed(input => {
       const row = binding(input);
       if (!['pending', 'approved'].includes(row.status)) fail('CONFLICT', 'Proposal cannot be rejected in this state');
@@ -800,12 +906,11 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       const row = binding(input);
       if (row.status !== 'approved' || row.approved_by !== 'user') fail('CONFLICT', 'Only an unexecuted human approval can be withdrawn');
       if (row.execution_id) fail('CONFLICT', 'Executed proposals cannot be withdrawn');
-      if (fileChanges(row).length) fail('PERMISSION_DENIED', 'File proposals are not withdrawn in this phase');
       supersedeApprovals(row.id, row.revision, row.content_hash);
       store.db.prepare("UPDATE proposals SET status='pending',approved_at=NULL,approved_by=NULL,version=version+1 WHERE id=?").run(row.id);
       store.audit('user', 'withdraw_approval', 'proposal', row.id);
       notify({ type: 'proposal.changed', proposalId: row.id, revision: row.revision });
-      return proposalView(rowFor(row.id));
+      return baseProposalView(rowFor(row.id));
     }),
     reviewProposal: reading(proposalReview),
     sessionProposals: reading(input => {
@@ -818,7 +923,7 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       const rows = store.db.prepare(`SELECT * FROM proposals WHERE session_id=? AND semester_id=?
         AND status IN (${input.statuses.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 100`)
         .all(input.sessionId, input.semesterId, ...input.statuses);
-      return rows.filter(row => fileChanges(row).length === 0).map(row => {
+      return rows.map(row => {
         const preview = JSON.parse(row.preview_json), changes = JSON.parse(row.changes_json);
         return { id: row.id, sessionId: row.session_id, semesterId: row.semester_id, revision: row.revision,
           contentHash: row.content_hash, status: row.status, baseRevision: row.base_revision,
@@ -843,9 +948,31 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
         semesterId: row.semester_id, status: 'undone', alreadyUndone: true, undoable: false,
         conflicts: [], changes: [], changeCount: 0, revision };
       if (row.status !== 'applied') fail('CONFLICT', 'Only applied executions can be undone');
-      if (operation(row.id)) fail('CONFLICT', 'File executions must use the file recovery path');
       const before = load(row.semester_id);
-      const conflicts = [], changes = [];
+      const conflicts = [], changes = [], files = [];
+      const journal = operation(row.id);
+      if (journal) {
+        try { noteService().validateRoots(); } catch { conflicts.push({ reason: 'PERMISSION_DENIED', message: 'Current note roots are unavailable or changed' }); }
+        if (journal.roots_json !== canonical(noteService().roots)) {
+          conflicts.push({ reason: 'PERMISSION_DENIED', message: 'Current note roots do not match the execution journal' });
+        } else {
+          const fileChanges = JSON.parse(journal.files_json);
+          let inspected = [];
+          try { inspected = noteService().inspect(fileChanges); }
+          catch (error) {
+            if (!(error instanceof ServiceError)) throw error;
+            conflicts.push({ reason: error.code, message: error.message, details: error.details ?? {} });
+          }
+          for (const change of fileChanges) {
+            const check = inspected.find(item => item.path === change.path) ?? null;
+            files.push({ path: change.path, beforeHash: change.baseHash, afterHash: change.afterHash,
+              currentHash: check?.currentHash ?? null, state: check?.state ?? 'unavailable',
+              matches: check?.state === 'after' });
+            if (!check || check.state !== 'after') conflicts.push({ entityType: 'file', entityId: change.path,
+              reason: 'CHANGED_AFTER_EXECUTION', expectedHash: change.afterHash, currentHash: check?.currentHash ?? null });
+          }
+        }
+      }
       for (const diff of JSON.parse(row.changes_json)) {
         const current = entityList(before, diff.type).find(item => item.id === diff.id) ?? null;
         const currentVersion = store.clock(diff.id)?.version ?? null;
@@ -866,7 +993,8 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       }
       return { executionId: row.id, proposalId: row.proposal_id, semesterId: row.semester_id,
         status: row.status, revision: before.revision, undoable: conflicts.length === 0,
-        conflicts, changes, changeCount: changes.length, result: JSON.parse(row.result_json) };
+        conflicts, changes, files, changeCount: changes.length + files.length,
+        fileCount: files.length, result: JSON.parse(row.result_json) };
     }),
     execute: exposed(input => {
       object(input, ['id', 'revision', 'contentHash', 'idempotencyKey', 'approvalId']);
@@ -973,11 +1101,33 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
     list: reading(input => { object(input, ['path']); return noteService().list(input.path); }),
   });
   trusted.recover = recoverFiles;
-  trusted.recovery = reading(() => store.db.prepare("SELECT * FROM file_operations WHERE status IN ('active','needs_recovery')").all().map(row => ({
-    executionId: row.execution_id, direction: row.direction, status: row.status, updatedAt: row.updated_at,
-    files: notes ? notes.inspect(JSON.parse(row.files_json)) : [],
-    authorizationRequired: !notes,
-  })));
+  trusted.recovery = reading(() => store.db.prepare("SELECT * FROM file_operations WHERE status IN ('active','needs_recovery')").all().map(row => {
+    let current = null, available = false;
+    try { noteService().validateRoots(); current = noteService().roots; available = true; } catch { available = false; }
+    const rootsMatch = available && row.roots_json === canonical(current);
+    return { executionId: row.execution_id, direction: row.direction, status: row.status, updatedAt: row.updated_at,
+      files: rootsMatch ? (() => { try { return noteService().inspect(JSON.parse(row.files_json)); } catch { return []; } })() : [],
+      authorizationRequired: !available, rootRequired: !rootsMatch };
+  }));
+  trusted.recoveryPreview = reading(input => {
+    object(input, ['executionId']);
+    uuid(input.executionId);
+    const execution = store.db.prepare('SELECT * FROM executions WHERE id=?').get(input.executionId);
+    if (!execution) fail('NOT_FOUND', 'Execution not found');
+    const journal = operation(execution.id);
+    if (!journal || !['active', 'needs_recovery'].includes(journal.status)) {
+      fail('CONFLICT', 'Execution is not awaiting recovery');
+    }
+    const service = noteService();
+    service.validateRoots();
+    if (journal.roots_json !== canonical(service.roots)) {
+      fail('PERMISSION_DENIED', 'Current note roots do not match the recovery journal');
+    }
+    return { executionId: execution.id, proposalId: execution.proposal_id, semesterId: execution.semester_id,
+      direction: journal.direction, status: journal.status, updatedAt: journal.updated_at,
+      roots: { root: service.roots.root.identity, privateRoot: service.roots.privateRoot.identity },
+      files: service.inspect(JSON.parse(journal.files_json)) };
+  });
   const migration = createMigration({ store, notify, fault });
   trusted.migration = Object.freeze(Object.fromEntries(Object.entries(migration)
     .map(([name, fn]) => [name, ['get', 'list', 'export'].includes(name) ? reading(fn) : exposed(fn)])));
@@ -1077,6 +1227,7 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       revise: exposed(input => {
         object(input, ['id', 'expectedRevision', 'changes']);
         const row = owned(input.id);
+        fileProposalScope(row);
         fileScope(input.changes);
         expected(row.revision, input.expectedRevision);
         if (!['pending', 'approved', 'rejected', 'invalidated', 'failed'].includes(row.status)) fail('CONFLICT', 'Executed proposals cannot be revised');
@@ -1093,15 +1244,22 @@ function createTimeWorkbench({ filename, files = null, fault = () => {} }) {
       }),
       getProposal: reading(input => {
         object(input, ['id']);
-        return proposalView(owned(input.id));
+        const row = owned(input.id);
+        fileProposalScope(row);
+        return proposalView(row);
+      }),
+      getProposalMetadata: reading(input => {
+        object(input, ['id']);
+        const row = owned(input.id);
+        fileProposalScope(row);
+        return baseProposalView(row);
       }),
       // Main-process-only projection for a Session's durable pending draft.
-      // It never exposes file proposal previews and is scoped to the granted
-      // semester; the model tool surface does not expose this method.
+      // File blobs are stripped by the broker before any model-facing output;
+      // it is scoped to the granted semester and source identity.
       listProposals: reading(() => store.db.prepare(
         "SELECT * FROM proposals WHERE session_id=? AND semester_id=? AND status='pending' ORDER BY created_at DESC LIMIT 100"
       ).all(sessionId, [...grants][0])
-        .filter(row => fileChanges(row).length === 0)
         .filter(row => sourceAllowed(row))
         .map(baseProposalView)),
 

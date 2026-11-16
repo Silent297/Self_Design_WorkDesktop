@@ -41,4 +41,9 @@ contextBridge.exposeInMainWorld('workbench', {
     ipcRenderer.on('time:changed', handler);
     return () => ipcRenderer.removeListener('time:changed', handler);
   },
+  onNotesChanged: listener => {
+    const handler = (_event, payload) => listener(payload);
+    ipcRenderer.on('notes:changed', handler);
+    return () => ipcRenderer.removeListener('notes:changed', handler);
+  },
 });

@@ -156,13 +156,33 @@ export function mountNotes(body){
   report(`${result.matches.length} 条结果${result.truncated?'；达到搜索上限，结果未完整':''}${result.skipped?'；跳过 '+result.skipped+' 个不可读文件':''}。`);
  });}catch(e){report(e.message);}};
  node('[aria-label="笔记显示方式"]').onchange=event=>{node('.notes-surfaces').dataset.mode=event.target.value;renderPreview();view.requestMeasure();};
+async function refreshFromApprovedOperation(){
+ if(disposed||busy||!connection||document.querySelector('dialog[open]'))return;
+ const token=connection.token,path=current?.path??null;
+ try{await run(async()=>{
+  await list();
+  if(connection?.token!==token||(path&&current?.path!==path))return;
+  let checkpoints=[],checkpointUnknown=false;try{checkpoints=await api('checkpoints',{token});}catch{checkpointUnknown=true;}
+  if(checkpointUnknown){await inspectExternal();node('.notes-external').textContent='无法确认草稿状态，未自动重载；编辑内容保留，请手动检查/恢复。';return;}
+  const hasDraft=!!path&&checkpoints.some(item=>item.path===path);
+  if(!current||dirty()||hasDraft){
+   await inspectExternal();await refreshRecoveries();
+   if(hasDraft)node('.notes-external').textContent='批准操作后仍有本地草稿/未保存内容；编辑内容保留，先恢复或放弃草稿再重新读取。';
+   return;
+  }
+  try{const note=await api('read',{token,path:current.path});if(connection?.token!==token||current?.path!==path)return;install(note);await refreshRecoveries();report('笔记文件已由批准操作更新，已重新读取。');}
+  catch(e){node('.notes-external').textContent='批准操作后无法重新读取当前文件；编辑内容保留：'+e.message;}
+ });}catch(e){node('.notes-external').textContent='批准操作后刷新失败；当前内容保留：'+e.message;}
+}
+const notesChanged=()=>{void refreshFromApprovedOperation();};
+const offNotesChanged=window.workbench?.onNotesChanged?.(notesChanged);
  const keyboard=event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'&&body.getClientRects().length){event.preventDefault();save();}};
  document.addEventListener('keydown',keyboard);
  const resize=new ResizeObserver(()=>view.requestMeasure());resize.observe(body);
  const poll=setInterval(inspectExternal,2000),focus=()=>inspectExternal();window.addEventListener('focus',focus);
  window.addEventListener('beforeunload',event=>{
   if(dirty()||busy){report('请先保存或放弃草稿，并等待笔记操作结束后刷新。');event.preventDefault();event.returnValue=false;return;}
-  disposed=true;clearInterval(poll);clearTimeout(checkpointTimer);clearTimeout(previewTimer);window.removeEventListener('focus',focus);resize.disconnect();document.removeEventListener('keydown',keyboard);view.destroy();
+  disposed=true;clearInterval(poll);clearTimeout(checkpointTimer);clearTimeout(previewTimer);window.removeEventListener('focus',focus);offNotesChanged?.();resize.disconnect();document.removeEventListener('keydown',keyboard);view.destroy();
  });
  updateControls();return {get dirty(){return dirty();},get disposed(){return disposed;}};
 }

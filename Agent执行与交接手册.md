@@ -1,6 +1,8 @@
 # Agent 执行与交接手册
 
-> 2026-11-16 最新断点：P5-03/T0095 人类完整 canonical 审核→反馈改版→重新审核→批准执行→日历/待办刷新→精确撤销的隔离闭环已实现并通过两路定向复核，见 [P5-03实现与验收](docs/P5-03实现与验收.md)。P5 Node 166/166（P5-03 定向 23/23）、Electron Agent 22 组（1 runner + 21 UI，59 源哈希）、恢复 UI 当前源码通过（21 哈希）、P2 142/142、P3/P4 128/128（真实 before→TAP/exit→after）、官方宿主 13/13、恢复 9/9、自有服务 3/3（source 未变复用）、ASAR 4/4（34 source/32 payload，fresh 包含 database/controller/workbench）。schema v4 增加提案来源与耐久审批；只有 propose 建 origin，legacy 无来源 fail closed；receipt/history/undo 绑定当前 stable owner host。只用隔离合成 SQLite/假配置/确定性官方 adapter，未访问真实笔记/旧库/原 DSH 数据，未发真实 provider 请求；native 外观与真实 provider 未测。两路代码/最终事实复核通过，零剩余 mustfix/hash/count/包差异；按父授权进入 T0095 done/board/check 与唯一 local commit 收口。笔记写入提案、日志修改和混合恢复留 P5-04，P5 整体未完成。
+> 2026-11-16 最新断点：P5-04/T0096 隔离闭环与最终补验完成，见 [P5-04实现与验收](docs/P5-04实现与验收.md)。Node/Electron 各 185/185（文件定向 19/19、审批 23/23），Agent 24 组 = 1 runner + 23 UI（63 源哈希）；P2 142/142、P3/P4 128/128 真实 before→TAP/exit→after；会话恢复 UI 当前 21 哈希、ASAR 当前 4/4（34 source/32 payload）均重跑通过。宿主/Session 恢复/服务 13/9/3 按当前逐项源码哈希复用。补齐 clean editor + 持久 checkpoint、隐藏编辑器自动刷新、privateRoot 身份替换、partial 外部编辑拒绝和补偿审计。聚合证据 `_work/p5/p5-04-close-4df18ac2/final-manifest.json`。前期独立代码/证据轮次完成并驱动修正，后期 DF 子会话多次启动失败，codex 接续最后复验，不声称额外最终独立 LLM 通过。仅 existing update-only，无真实笔记/旧库/原 DSH 数据或真实提供商应用调用；native 外观、完整文件恢复 GUI 硬杀未测，P5 整体不宣告完成。
+
+> 2026-11-16 P5-03 历史断点：P5-03/T0095 人类完整 canonical 审核→反馈改版→重新审核→批准执行→日历/待办刷新→精确撤销的隔离闭环已实现并通过两路定向复核，见 [P5-03实现与验收](docs/P5-03实现与验收.md)。P5 Node 166/166（P5-03 定向 23/23）、Electron Agent 22 组（1 runner + 21 UI，59 源哈希）、恢复 UI 当前源码通过（21 哈希）、P2 142/142、P3/P4 128/128（真实 before→TAP/exit→after）、官方宿主 13/13、恢复 9/9、自有服务 3/3（source 未变复用）、ASAR 4/4（34 source/32 payload，fresh 包含 database/controller/workbench）。schema v4 增加提案来源与耐久审批；只有 propose 建 origin，legacy 无来源 fail closed；receipt/history/undo 绑定当前 stable owner host。只用隔离合成 SQLite/假配置/确定性官方 adapter，未访问真实笔记/旧库/原 DSH 数据，未发真实 provider 请求；native 外观与真实 provider 未测。两路代码/最终事实复核通过，零剩余 mustfix/hash/count/包差异；按父授权进入 T0095 done/board/check 与唯一 local commit 收口。笔记写入提案、日志修改和混合恢复留 P5-04，P5 整体未完成。
 
 > 2026-11-15 最新断点：P5-02/T0094 受控业务读取与规划提案最小闭环完成，见 [P5-02实现与验收](docs/P5-02实现与验收.md)。固定 workbench 工具、主进程授权/提案复用、official synthetic tool loop、real/synthetic UI 授权与 pending 预览通过；Node/Electron 各 143/143、Agent 20/20（56 源哈希）、宿主 13/13、恢复 9/9、恢复 UI 通过、服务 3/3、ASAR 4/4。仅隔离合成数据/假配置，无真实模型/原数据；两路最终复核已通过并以 T0094 收口。下一步按手册 P5-03：隔离数据规划→反馈改版→重新审核→批准执行→日程刷新和撤销（含未知耗时/已有安排/学期切换）；笔记写入提案留 P5-04，P5 整体未完成。
 
@@ -260,7 +262,7 @@ P2 出口条件：为 A04、A08、A10-A15、A19 建立可复现的基础测试�
 | P5-01 | A 批会话浏览基础完成：显式连接/列表、选择/历史分页、错误/断线、窗口草稿；B 批恢复、继续对话、流式与取消待完成。 | [P5-01A实现与验收](docs/P5-01A实现与验收.md)；仅隔离协议夹具，A07/A18 完整实机仍待受控宿主。 |
 | P5-02 | 接入受控读取与提交提案工具，校验所有工具及插件不能旁路写入。 | 工具契约实现和 A08-A09、A15、A19 复测。 |
 | P5-03 | 已完成（两路复核通过，按授权收口）：以隔离数据跑完规划、反馈改版、重新审核、批准执行、日程刷新和撤销。 | [P5-03实现与验收](docs/P5-03实现与验收.md)，P5 Node 166/166（定向 23/23）、Electron 22 组、恢复 UI 21 哈希、P2 142/142、P3/P4 128/128、ASAR 4/4（34 source/32 payload）；覆盖未知耗时、已有安排、切学期、撤回批准、receipt host/断连重连、撤销冲突；native 外观/真实 provider 未测。 |
-| P5-04 | 跑完日志修改、外部编辑冲突、断线重试和混合操作恢复。 | A10-A14、A16 的端到端结果，不误报部分成功。 |
+| P5-04 | 隔离实现与最终补验完成：existing update 提案、完整审核、native 批准、字节/UI 刷新、冲突保留、强中断混合 journal、人类撤销/补偿恢复。 | [P5-04实现与验收](docs/P5-04实现与验收.md)，Node/Electron 各 185/185（file 19/19）、Agent 24 组、P2 142/142、P3/P4 128/128、当前 Session 恢复 UI 21 哈希、ASAR 4/4（34/32）。A10–A14/A16 有实际断言；最终主 Agent 补验与独立复核边界均明确，不宣称 create/delete、真实 provider/native 外观或完整文件恢复 GUI 硬杀。 |
 
 通过后，才在单独允许的真实场景中验证。不得以“Agent 说它已写好”代替数据库与文件结果核对。
 

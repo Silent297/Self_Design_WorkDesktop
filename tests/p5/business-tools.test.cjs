@@ -41,8 +41,10 @@ test('business tools default deny, bound reads, and only pending proposals', asy
     const host = { id: 'host-tools', sessions: ['session-' + randomUUID()] }, base = context(host), ctx = { ...base, callId: 'call-read-1' };
     assert.equal((await f.broker.execute(ctx, 'time_read_todos', { semesterId: f.semester.id })).error.code, 'PERMISSION_DENIED');
     assert.deepEqual(TOOL_SPECS.map(item => item.name).sort(), [
-      'notes_list', 'notes_read', 'time_free_slots', 'time_get_proposal',
+      'notes_list', 'notes_read', 'notes_propose_changes', 'notes_revise_proposal', 'notes_get_proposal',
+      'time_free_slots', 'time_get_proposal',
       'time_propose_changes', 'time_read_courses', 'time_read_schedules', 'time_read_semester', 'time_read_todos', 'time_revise_proposal',
+      'workbench_propose_mixed', 'workbench_revise_mixed',
     ].sort());
     assert.equal(TOOL_SPECS.some(item => /approve|execute|undo/.test(item.name)), false);
     for (const definition of TOOL_SPECS) assert.ok(Array.isArray(definition.parameters.required), definition.name);
@@ -132,7 +134,7 @@ test('selected note grants cannot read siblings or change note bytes through a p
     assert.equal((await f.broker.execute(ctx, 'notes_list', {})).files.length, 1);
     fs.writeFileSync(path.join(f.files.root, 'selected.md'), 'changed externally' + String.fromCharCode(10));
     assert.equal((await f.broker.execute(ctx, 'notes_read', { path: 'selected.md' })).error.code, 'EXTERNAL_CHANGE');
-    assert.equal((await f.broker.execute(ctx, 'notes_propose_changes', { path: 'selected.md', after: 'after' })).error.code, 'PERMISSION_DENIED');
+    assert.equal((await f.broker.execute(ctx, 'notes_propose_changes', { files: [{ path: 'selected.md', after: 'after' }] })).error.code, 'EXTERNAL_CHANGE');
     assert.equal(fs.readFileSync(path.join(f.files.root, 'selected.md'), 'utf8'), 'changed externally' + String.fromCharCode(10));
     assert.equal(fs.readFileSync(path.join(f.files.root, 'unselected.md'), 'utf8'), 'secret\n');
   } finally { f.app.close(); }

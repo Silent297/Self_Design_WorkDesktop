@@ -36,6 +36,21 @@ const TOOL_SPECS = Object.freeze([
   spec('notes_list', 'List only explicitly selected note files and their hashes (logical id notes.list).', {}, []),
   spec('notes_read', 'Read one explicitly selected note file with a bounded body (logical id notes.read).',
     { path: { type: 'string', maxLength: 1024 } }, ['path']),
+  spec('notes_propose_changes', 'Create a pending update proposal for explicitly authorized note files; never writes files (logical id notes.proposeChanges).',
+    { files: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object' } } }, ['files']),
+  spec('notes_revise_proposal', 'Revise a pending file-only note proposal; old approvals are invalidated (logical id notes.reviseProposal).',
+    { id: { type: 'string' }, expectedRevision: { type: 'integer', minimum: 1 },
+      files: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object' } } }, ['id', 'expectedRevision', 'files']),
+  spec('notes_get_proposal', 'Read an owned file or mixed proposal without file bodies; never approves or executes (logical id notes.getProposal).',
+    { id: { type: 'string' } }, ['id']),
+  spec('workbench_propose_mixed', 'Create one pending proposal containing time changes and explicitly authorized note updates; never writes (logical id workbench.proposeMixed).',
+    { semesterId: { type: 'string' },
+      timeChanges: { type: 'array', minItems: 0, maxItems: MAX_CHANGES, items: { type: 'object' } },
+      files: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object' } } }, ['timeChanges', 'files']),
+  spec('workbench_revise_mixed', 'Replace a pending mixed proposal with time changes and authorized note updates; invalidates prior approval.',
+    { id: { type: 'string' }, expectedRevision: { type: 'integer', minimum: 1 },
+      timeChanges: { type: 'array', minItems: 0, maxItems: MAX_CHANGES, items: { type: 'object' } },
+      files: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object' } } }, ['id', 'expectedRevision', 'timeChanges', 'files']),
 ]);
 const byName = new Map(TOOL_SPECS.map(item => [item.name, item]));
 const exact = (input, allowed) => { object(input, allowed); return input; };
@@ -118,8 +133,8 @@ function checkForbidden(value, depth = 0) {
     checkForbidden(child, depth + 1);
   }
 }
-function validateChanges(changes) {
-  ensure(Array.isArray(changes) && changes.length > 0 && changes.length <= MAX_CHANGES, 'VALIDATION_ERROR');
+function validateChanges(changes, allowEmpty = false) {
+  ensure(Array.isArray(changes) && (allowEmpty || changes.length > 0) && changes.length <= MAX_CHANGES, 'VALIDATION_ERROR');
   for (const change of changes) {
     ensure(change && typeof change === 'object' && !Array.isArray(change), 'VALIDATION_ERROR');
     checkForbidden(change);
@@ -134,6 +149,36 @@ function validateChanges(changes) {
       else ensure(change.after && typeof change.after === 'object', 'VALIDATION_ERROR');
     }
   }
+}
+function validateFileInputs(files) {
+  ensure(Array.isArray(files) && files.length > 0 && files.length <= 32, 'VALIDATION_ERROR');
+  for (const file of files) {
+    ensure(file && typeof file === 'object' && !Array.isArray(file), 'VALIDATION_ERROR');
+    ensure(Object.keys(file).every(key => ['path', 'after'].includes(key)), 'VALIDATION_ERROR');
+    ensure(typeof file.path === 'string' && file.path.length > 0 && file.path.length <= 1024 && file.path.isWellFormed(), 'VALIDATION_ERROR');
+    ensure(typeof file.after === 'string' && file.after.isWellFormed() && Buffer.byteLength(file.after, 'utf8') <= 4 * 1024 * 1024, 'VALIDATION_ERROR');
+  }
+}
+function publicFileProposal(view, currentRevision = null) {
+  ensure(view && typeof view === 'object' && !Array.isArray(view), 'INVALID_EVIDENCE');
+  ensure(view.status === 'pending', 'CONFLICT');
+  const fullChanges = Array.isArray(view.changes) ? view.changes : [];
+  const timeChanges = fullChanges.filter(change => change?.entityType !== 'file');
+  const files = fullChanges.filter(change => change?.entityType === 'file').map(change => ({
+    path: change.path ?? change.entityId, op: change.op, baseHash: change.baseHash,
+    afterHash: change.afterHash, encoding: change.encoding, newline: change.newline,
+  }));
+  ensure(files.length > 0, 'PERMISSION_DENIED');
+  const stale = Number.isSafeInteger(currentRevision) && view.baseRevision !== currentRevision;
+  const output = { id: view.id, revision: view.revision, status: 'pending', baseRevision: view.baseRevision,
+    currentRevision, canonicalContentHash: view.contentHash, canonicalHashScope: 'p2-full-canonical',
+    stale: !!stale, baseRevisionStale: !!stale, requiresRevalidation: !!stale,
+    changeCount: fullChanges.length, timeChangeCount: timeChanges.length, fileCount: files.length,
+    files, changes: timeChanges.slice(0, MAX_CHANGES).map(change => trim(change)),
+    preview: { summary: clipUtf8(String(view.preview?.summary || ''), 4000),
+      warnings: trim((view.preview?.warnings || []).slice(0, 32)) },
+    approved: false, capabilities: { approve: false, execute: false, undo: false } };
+  return finalize(output);
 }
 function publicProposal(view, currentRevision = null) {
   ensure(view && typeof view === 'object' && !Array.isArray(view), 'INVALID_EVIDENCE');
@@ -197,9 +242,13 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
   }
   function baseState(grant) {
     if (grant.noteRoot) {
-      let identity;
+      let identity, token;
       try { identity = getNotes().roots.root.identity; } catch { fail('PERMISSION_DENIED'); }
       ensure(identity === grant.noteRoot, 'PERMISSION_DENIED');
+      if (grant.noteToken !== null) {
+        try { token = getNotes().token; } catch { fail('PERMISSION_DENIED'); }
+        ensure(token === grant.noteToken, 'PERMISSION_DENIED');
+      }
     }
     const state = stateOf(grant);
     ensure(state.semester?.id === grant.semesterId, 'STALE_VERSION');
@@ -219,6 +268,29 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
     ensure(note.sha256 === expected, 'EXTERNAL_CHANGE');
     return note;
   }
+  function fileInputs(grant, files) {
+    validateFileInputs(files);
+    ensure(grant.noteRoot && grant.notePaths.length > 0, 'PERMISSION_DENIED');
+    const notes = getNotes();
+    const paths = new Set();
+    return files.map(file => {
+      const rel = notes.scope(file.path, grant.notePaths);
+      ensure(grant.notePathSet.has(rel) && !paths.has(rel), 'PERMISSION_DENIED');
+      paths.add(rel);
+      const current = notes.read(rel);
+      ensure(current.sha256 === grant.noteHashes.get(rel), 'EXTERNAL_CHANGE');
+      return { entityType: 'file', path: rel, op: 'update', baseHash: current.sha256, after: file.after };
+    });
+  }
+  function fileScopeAllowed(view, grant) {
+    const files = (view?.changes || []).filter(change => change?.entityType === 'file');
+    if (!files.length) return true;
+    if (!grant.noteRoot || !grant.notePaths.length) return false;
+    return files.every(change => {
+      const path = change.path ?? change.entityId;
+      return grant.notePathSet.has(path);
+    });
+  }
   function innerRange(grant, from, to) {
     const start = from || grant.from, end = to || grant.to;
     ensure(typeof start === 'string' && typeof end === 'string' && start <= end, 'VALIDATION_ERROR');
@@ -228,8 +300,9 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
   function grantScope(grant) {
     return { mode: grant.mode, hostId: grant.hostId, sessionId: grant.sessionId, semesterId: grant.semesterId,
       from: grant.from, to: grant.to, revision: grant.revision, notePaths: grant.notePaths,
-      noteHashes: Object.fromEntries(grant.noteHashes), noteRoot: grant.noteRoot, modelScope: grant.modelScope,
-      serviceEpoch: grant.serviceEpoch, generation: grant.generation, epoch: grant.epoch };
+      noteHashes: Object.fromEntries(grant.noteHashes), noteRoot: grant.noteRoot,
+      noteToken: grant.noteToken, noteGeneration: grant.noteGeneration,
+      modelScope: grant.modelScope, serviceEpoch: grant.serviceEpoch, generation: grant.generation, epoch: grant.epoch };
   }
   function assertLive(context) { ensure(!context?.signal?.aborted, 'CANCELLED'); }
   function receiptRoot(directory) {
@@ -353,6 +426,8 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
     const notePaths = [...new Set(input.notePaths)];
     const noteHashes = new Map(), notes = notePaths.length ? getNotes() : null;
     const noteRoot = notes ? notes.roots.root.identity : null;
+    const noteToken = notes ? (notes.token ?? null) : null;
+    const noteGeneration = notes ? (notes.generation ?? null) : null;
     for (const notePath of notePaths) {
       ensure(notePath.length <= 1024 && notePath.isWellFormed() && /\.md$/i.test(notePath), 'VALIDATION_ERROR');
       const note = notes.read(notePath);
@@ -363,8 +438,9 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
     epochs.set(k, epoch);
     agents.delete(k);
     const grant = { mode: input.mode, hostId: input.hostId, sessionId: input.sessionId, semesterId: input.semesterId,
-      from, to, notePaths, noteHashes, notePathSet: new Set(notePaths), noteRoot, revision: state.revision,
-      modelScope: input.modelScope ?? scopeKey(), serviceEpoch: input.serviceEpoch, epoch, generation: epoch, proposals: [] };
+      from, to, notePaths, noteHashes, notePathSet: new Set(notePaths), noteRoot, noteToken, noteGeneration,
+      revision: state.revision, modelScope: input.modelScope ?? scopeKey(), serviceEpoch: input.serviceEpoch,
+      epoch, generation: epoch, proposals: [] };
     grants.set(k, grant);
     notify({ type: 'authorization.changed', mode: grant.mode, sessionId: grant.sessionId, granted: true });
     return status({ mode: grant.mode, sessionId: grant.sessionId });
@@ -458,6 +534,64 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
         const existing = unwrap(agentOf(grant).getProposal({ id: input.id }));
         ensure(existing.sessionId === grant.sessionId, 'PERMISSION_DENIED');
         value = publicProposal(existing, state.revision);
+      } else if (name === 'notes_propose_changes') {
+        exact(input, ['files']);
+        const files = fileInputs(grant, input.files);
+        assertLive(context);
+        value = await receipt(grant, context, name, input, () => {
+          assertLive(context);
+          return publicFileProposal(unwrap(agentOf(grant).propose({ semesterId: grant.semesterId, changes: files })));
+        });
+        if (!grant.proposals.includes(value.id)) grant.proposals.push(value.id);
+        notify({ type: 'proposal.changed', mode: grant.mode, sessionId: grant.sessionId, proposalId: value.id });
+      } else if (name === 'notes_revise_proposal') {
+        exact(input, ['id', 'expectedRevision', 'files']);
+        const files = fileInputs(grant, input.files);
+        const existing = unwrap(agentOf(grant).getProposal({ id: input.id }));
+        ensure(existing.status === 'pending', 'CONFLICT');
+        ensure(Array.isArray(existing.changes) && existing.changes.every(change => change?.entityType === 'file'), 'CONFLICT');
+        ensure(fileScopeAllowed(existing, grant), 'PERMISSION_DENIED');
+        assertLive(context);
+        value = await receipt(grant, context, name, input, () => {
+          assertLive(context);
+          return publicFileProposal(unwrap(agentOf(grant).revise({ id: input.id,
+            expectedRevision: input.expectedRevision, changes: files })));
+        });
+        notify({ type: 'proposal.changed', mode: grant.mode, sessionId: grant.sessionId, proposalId: value.id });
+      } else if (name === 'notes_get_proposal') {
+        exact(input, ['id']);
+        const agent = agentOf(grant);
+        const existing = unwrap(typeof agent.getProposalMetadata === 'function'
+          ? agent.getProposalMetadata({ id: input.id }) : agent.getProposal({ id: input.id }));
+        ensure(existing.sessionId === grant.sessionId, 'PERMISSION_DENIED');
+        ensure(fileScopeAllowed(existing, grant), 'PERMISSION_DENIED');
+        value = publicFileProposal(existing, state.revision);
+      } else if (name === 'workbench_propose_mixed') {
+        exact(input, ['semesterId', 'timeChanges', 'files']);
+        ensure(input.semesterId === undefined || input.semesterId === grant.semesterId, 'PERMISSION_DENIED');
+        validateChanges(input.timeChanges, true);
+        const files = fileInputs(grant, input.files);
+        const changes = [...(input.timeChanges || []), ...files];
+        assertLive(context);
+        value = await receipt(grant, context, name, input, () => {
+          assertLive(context);
+          return publicFileProposal(unwrap(agentOf(grant).propose({ semesterId: grant.semesterId, changes })));
+        });
+        if (!grant.proposals.includes(value.id)) grant.proposals.push(value.id);
+        notify({ type: 'proposal.changed', mode: grant.mode, sessionId: grant.sessionId, proposalId: value.id });
+      } else if (name === 'workbench_revise_mixed') {
+        exact(input, ['id', 'expectedRevision', 'timeChanges', 'files']);
+        validateChanges(input.timeChanges, true);
+        const files = fileInputs(grant, input.files);
+        const existing = unwrap(agentOf(grant).getProposal({ id: input.id }));
+        ensure(existing.status === 'pending', 'CONFLICT');
+        assertLive(context);
+        value = await receipt(grant, context, name, input, () => {
+          assertLive(context);
+          return publicFileProposal(unwrap(agentOf(grant).revise({ id: input.id,
+            expectedRevision: input.expectedRevision, changes: [...(input.timeChanges || []), ...files] })));
+        });
+        notify({ type: 'proposal.changed', mode: grant.mode, sessionId: grant.sessionId, proposalId: value.id });
       } else if (name === 'notes_list') {
         exact(input, []);
         const files = capped(grant.notePaths.map(notePath => ({ path: notePath, sha256: grant.noteHashes.get(notePath) })), 100);
@@ -488,12 +622,14 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
     ensure(grant.epoch === epochs.get(key(grant.mode, grant.sessionId)), 'AUTHORIZATION_STALE');
     ensure(scopeKey() === grant.modelScope, 'MODEL_CONFIG_CHANGED');
     ensure(serviceEpoch() === grant.serviceEpoch, 'AUTHORIZATION_STALE');
-    const state = stateOf(grant);
+    const state = baseState(grant);
     ensure(state.semester?.id === grant.semesterId, 'STALE_VERSION');
     return { mode: grant.mode, hostId: grant.hostId, sessionId: grant.sessionId, semesterId: grant.semesterId,
       modelScope: grant.modelScope, serviceEpoch: grant.serviceEpoch, generation: grant.generation,
       grantEpoch: grant.epoch, grantRevision: grant.revision, revision: state.revision,
-      from: grant.from, to: grant.to };
+      from: grant.from, to: grant.to, noteRoot: grant.noteRoot, noteToken: grant.noteToken,
+      noteGeneration: grant.noteGeneration, notePaths: [...grant.notePaths],
+      noteHashes: Object.fromEntries(grant.noteHashes) };
   }
   function proposals(input) {
     exact(input, ['mode', 'sessionId']);
@@ -503,11 +639,19 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
     if (typeof agent.listProposals === 'function') {
       try {
         return { granted: true, semesterId: grant.semesterId,
-          proposals: unwrap(agent.listProposals()).map(view => publicProposal(view, baseState(grant).revision)) };
+          proposals: unwrap(agent.listProposals()).filter(view => fileScopeAllowed(view, grant)).map(view => Array.isArray(view.changes)
+            && view.changes.some(change => change?.entityType === 'file')
+            ? publicFileProposal(view, baseState(grant).revision)
+            : publicProposal(view, baseState(grant).revision)) };
       } catch { return { granted: true, semesterId: grant.semesterId, proposals: [] }; }
     }
     return { granted: true, semesterId: grant.semesterId, proposals: grant.proposals.map(id => {
-      try { return publicProposal(unwrap(agent.getProposal({ id })), baseState(grant).revision); } catch { return { id, status: 'unavailable' }; }
+      try {
+        const view = unwrap(agent.getProposal({ id }));
+        if (!fileScopeAllowed(view, grant)) return { id, status: 'unavailable' };
+        return Array.isArray(view.changes) && view.changes.some(change => change?.entityType === 'file')
+          ? publicFileProposal(view, baseState(grant).revision) : publicProposal(view, baseState(grant).revision);
+      } catch { return { id, status: 'unavailable' }; }
     }) };
   }
   return Object.freeze({ definitions: TOOL_SPECS, authorize, revoke, revokeMode, status, execute, proposals, approvalContext });

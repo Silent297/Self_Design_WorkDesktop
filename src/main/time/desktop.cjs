@@ -1,7 +1,7 @@
 const { createTimeWorkbench, sortedTodos } = require('./workbench.cjs');
 const { object, date, check, addDays, weekNumber, timeRange, courseOccurs, PERIODS } = require('./rules.cjs');
-function createDesktopTime(filename) {
-  const service = createTimeWorkbench({ filename });
+function createDesktopTime(filename, options = {}) {
+  const service = createTimeWorkbench({ filename, notesProvider: options.getNotes ?? null });
   const trusted = service.trusted;
   const methods = {
     'semesters.create': input => trusted.semesters.create(input),
@@ -45,6 +45,7 @@ function createDesktopTime(filename) {
     approve: input => trusted.approve(input),
     approveWithSource: input => trusted.approveWithSource(input),
     proposalSource: input => trusted.proposalSource(input),
+    proposalMetadata: input => trusted.proposalMetadata(input),
     read: input => trusted.read(input),
     execute: input => trusted.execute(input),
     withdraw: input => trusted.withdraw(input),
@@ -54,6 +55,8 @@ function createDesktopTime(filename) {
     executionByKey: input => trusted.executionByKey(input),
     undoPreview: input => trusted.undoPreview(input),
     undo: input => trusted.undo(input),
+    recoveryPreview: input => trusted.recoveryPreview(input),
+    recover: input => trusted.recover(input),
   });
   return {
     approval,

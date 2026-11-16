@@ -4,7 +4,31 @@
 
 ## 目标
 
-## P5-03 当前实施（T0095）
+## P5-04 最终补验与交接（T0096）
+
+2026-11-16 by codex：前期 qoder 实现与两路独立审查后，DF 子会话及新上下文连续启动失败；主 Agent 接管最后界面断言和确定性核验。原实施行保留为历史，最终数量与边界以本段及验收文档为准。
+
+- [x] clean 编辑器直接 seed 持久 checkpoint；批准写入后编辑器与草稿保留。drop 后使用显式“重新读取”得到新 DOM，再 human undo，验证隐藏编辑器自动 after→base、展开仍正确；原 dirty case 继续通过。2026-11-16 by codex。
+- [x] 当前 Node/Electron 各 185/185（file 19/19、approval 23/23），Agent 24 组（1 runner+23 UI、63 源哈希）；privateRoot 同 path 身份替换、partial external recovery 拒与补偿审计纳入断言。2026-11-16 by codex。
+- [x] P2 142/142、P3/P4 128/128 重新绑定当前 workbench 源码，真实 before/TAP/exit/after；会话恢复 UI 21 哈希与 ASAR 4/4、34 source/32 payload 当前重跑通过，包与安装副本 SHA 相同。2026-11-16 by codex。
+- [x] 聚合 `_work/p5/p5-04-close-4df18ac2/final-manifest.json` 逐项核源码哈希、TAP、32 个载荷、18/49 源回归；宿主/Session recovery/service 的 13/9/3 仅 source 未变复用。2026-11-16 by codex。
+- [x] 验收文档/手册同步最终数量、历史失败与边界。没有伪称后段失败后的额外独立 LLM 通过；真实 notes/旧库/原 DSH 数据/真实提供商应用请求未使用，native 外观和完整 Electron 文件恢复硬杀未验收。2026-11-16 by codex。
+
+同 T0096 已由 E0247（codex）销账并刷新看板，进行中归零；共享 check 仍为既有其他项目 ERR7/WARN0，无新增本批问题。按既有授权收尾本批唯一 local Git 提交；实际提交结果以 Git 记录为准，不自嵌未来哈希。不推送、不 amend；P5 整体与真实场景另行验收。
+
+## P5-04 当前实施（T0096，以下为 qoder 历史断点）
+
+2026-11-16 by qoder：用户要求继续 P5-04；T0096/E0246 已认领为唯一项目写入者。只在隔离合成笔记/SQLite/假配置/确定性官方 adapter 上继续；不访问真实 WorkSpace、旧业务库、原 DSH home/sessions/config/凭据，不发真实 provider 请求。
+
+- [x] 固定 notes 提案/修订工具：只接收逻辑 target/相对路径/after，不接收 token/root/绝对路径/批准字段；最终 allowlist 精确 15 项，不泛放 workbench_*。2026-11-16 by qoder → `src/main/agent/business-tools.cjs`。
+- [x] 授权/预览：P4 当前 token/root identity/挂载代次 + P5 session/mode/stable host/modelScope/epoch/gen/active 学期精确绑定；fileScope root/privateRoot/targets 持久于 proposal revision，每文件 hash、encoding/BOM/newline、全文 diff；提案零写目标/时间实体。→ `src/main/time/workbench.cjs`、`src/main/files/desktop-notes.cjs`。
+- [x] 人类审核执行：复用 P5-03 controller + P2 file_operations/executions + P4 notes adapter；executeFiles approvalId 链接；native 前后/最终事务 guard；外部编辑冲突不覆盖；结果丢失/断线同 receipt 核对不重写。→ `tests/p5/file-approval.test.cjs:75/138/231`。
+- [x] 混合恢复与撤销：多文件/time+file 故障注入 → needs_recovery/逐项阶段；独立子进程 SIGKILL 重开识别 journal；人类恢复确认补偿 before 字节/time；undo 当前 root identity/hash 精确匹配，撤 model grant 仍可人类 undo。→ `:189/253/285`。
+- [x] UI/刷新：真实 execute 后 P4 树/当前文件/时间事件刷新；未保存草稿保留；外部变更提示；notes.changed 转发。→ `scripts/p5/verify-agent.cjs:420`。
+- [x] 验证与证据：A10-A14/A16 实际 assert、官方 synthetic notes toolcall、P4 adapter/P2 字节/BOM/CRLF/hash、Electron DOM/草稿；P5 184/184（file 定向 18/18）、P2 142/142、P3/P4 128/128、Agent 23 组（1 runner+22 UI，63 哈希）；真实 before→TAP/exit→after 在 `_work/p5/p5-04-mf3-final-1794812605/`。恢复 UI/ASAR 前一轮报告在 MF 后 source 已变，本批未重跑，不作为 current。
+- [ ] 最终证据复核通过且父明确授权后：T0096 done/board/check、唯一 Git 提交（不 push/amend）；当前不提前标 done/提交；P5 整体未完成。
+
+## P5-03 完成记录（T0095）
 
 2026-11-16 by qoder：用户要求继续 P5-03；T0095/E0244 已认领为唯一项目写入者。只在隔离合成 SQLite/假配置/确定性官方适配器上继续；不访问真实 WorkSpace、旧业务库、原 DSH home/sessions/config/凭据，不发真实 provider 请求。
 

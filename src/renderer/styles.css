@@ -170,7 +170,10 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
 .owned-review-card h4,.owned-undo h4,.owned-executions h4{margin:0 0 4px;font-size:11px}
 .owned-review-meta{margin:0;color:#566770;font-size:10px;line-height:1.45;overflow-wrap:anywhere}
 .owned-review-issues{margin:4px 0;padding-left:16px;color:#8a3b2e;font-size:10px}
-.owned-review-changes,.owned-undo-changes{margin:4px 0;padding-left:16px;display:flex;flex-direction:column;gap:5px}
+.owned-review-changes,.owned-undo-changes,.owned-review-files,.owned-undo-files{margin:4px 0;padding-left:16px;display:flex;flex-direction:column;gap:5px}
+.owned-review-file strong,.owned-review-file small{display:block;margin-bottom:3px}
+.owned-review-file small{color:#7a878e;font-size:10px;overflow-wrap:anywhere}
+.owned-review-file pre{margin:0 0 3px;max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.4 ui-monospace,Consolas,monospace;background:#f4f7f9;padding:3px}
 .owned-review-change{list-style:decimal}
 .owned-review-change strong{display:block;margin-bottom:3px}
 .owned-review-change pre{margin:0 0 3px;max-height:150px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.4 ui-monospace,Consolas,monospace;background:#f4f7f9;padding:3px}

@@ -263,7 +263,8 @@ function createNotes({ root, privateRoot }) {
     if (read(change.path, true).sha256 !== targetHash) fail('EXTERNAL_CHANGE', 'Post-write verification failed', { path: change.path });
   }
   return Object.freeze({
-    roots, scope, prepare, preflight, replace, assertBase,
+    roots,
+    validateRoots() { rootsValid(); return true; }, scope, prepare, preflight, replace, assertBase,
     inspect(changes) {
       return changes.map(change => {
         try {
@@ -277,10 +278,18 @@ function createNotes({ root, privateRoot }) {
       });
     },
     read(input) { const { bytes, ...view } = read(input); return view; },
+    byteLength(input) { return read(input).bytes?.length ?? 0; },
     resource(input) { return read(input, false, true); },
     preview(change) {
-      return { path: change.path, before: change.baseHash === null ? null : decode(fromBlob(change.beforeBlob, change.baseHash)).body,
-        after: change.afterHash === null ? null : decode(fromBlob(change.afterBlob, change.afterHash)).body };
+      const beforeBytes = fromBlob(change.beforeBlob, change.baseHash);
+      const afterBytes = fromBlob(change.afterBlob, change.afterHash);
+      const before = change.baseHash === null ? null : decode(beforeBytes);
+      const after = change.afterHash === null ? null : decode(afterBytes);
+      return { path: change.path, before: before?.body ?? null, after: after?.body ?? null,
+        beforeBytes: beforeBytes?.length ?? 0, afterBytes: afterBytes?.length ?? 0,
+        encoding: change.encoding, newline: change.newline,
+        bom: /^(utf8-bom|utf16)/.test(change.encoding),
+        leadingBomCharacter: !!(before?.body.startsWith('\uFEFF') || after?.body.startsWith('\uFEFF')) };
     },
     list(input = '', grants = [''], resources = false) {
       scope(input, grants);

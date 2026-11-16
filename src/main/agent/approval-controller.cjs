@@ -32,6 +32,9 @@ const summary = proposal => ({
   id: proposal.id, revision: proposal.revision, contentHash: proposal.contentHash,
   status: proposal.status, baseRevision: proposal.baseRevision, currentRevision: proposal.currentRevision,
   stale: proposal.stale, changeCount: proposal.changeCount,
+  timeChangeCount: proposal.timeChangeCount, fileChangeCount: proposal.fileChangeCount,
+  files: (proposal.files || []).map(file => ({ path: file.path, op: file.op, baseHash: file.baseHash,
+    afterHash: file.afterHash, encoding: file.encoding, newline: file.newline })),
   preview: { summary: proposal.preview?.summary || '', warnings: proposal.preview?.warnings || [] },
   dryRun: proposal.dryRun, unknownDurations: proposal.unknownDurations,
   executionId: proposal.executionId,
@@ -40,6 +43,9 @@ const publicScope = scope => ({ mode: scope.mode, hostId: scope.hostId, sessionI
   semesterId: scope.semesterId, from: scope.from, to: scope.to, activeSemester: scope.activeSemester,
   modelScope: scope.modelScope, serviceEpoch: scope.serviceEpoch, generation: scope.generation,
   grantEpoch: scope.grantEpoch, businessRevision: scope.businessRevision, grantRevision: scope.grantRevision,
+  noteRoot: scope.noteRoot, notePaths: scope.notePaths, noteHashes: scope.noteHashes,
+  noteScopeDigest: digest({ noteRoot: scope.noteRoot, noteToken: scope.noteToken,
+    noteGeneration: scope.noteGeneration, notePaths: scope.notePaths, noteHashes: scope.noteHashes }),
   scopeDigest: digest(scope) });
 
 function createApprovalController({ getTime, getBroker, getContext, getActiveSemester, dialog,
@@ -49,7 +55,7 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
     || !dialog || typeof dialog.showMessageBoxSync !== 'function') {
     throw new Error('Approval controller dependencies are required');
   }
-  const reviews = new Map(), undos = new Map(), reviewVersions = new Map();
+  const reviews = new Map(), undos = new Map(), recoveries = new Map(), reviewVersions = new Map();
 
   function call(name, input) {
     const approval = getTime()?.approval;
@@ -67,7 +73,8 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
     const stamp = now();
     for (const [key, record] of reviews) if (record.expiresAt < stamp) reviews.delete(key);
     for (const [key, record] of undos) if (record.expiresAt < stamp) undos.delete(key);
-    for (const store of [reviews, undos]) {
+    for (const [key, record] of recoveries) if (record.expiresAt < stamp) recoveries.delete(key);
+    for (const store of [reviews, undos, recoveries]) {
       while (store.size > MAX_PENDING) store.delete(store.keys().next().value);
     }
   }
@@ -82,7 +89,9 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
     return { mode, hostId: context.hostId, sessionId: context.sessionId, serviceEpoch: context.serviceEpoch,
       semesterId: grant.semesterId, from: grant.from, to: grant.to, activeSemester,
       modelScope: grant.modelScope, generation: grant.generation, grantEpoch: grant.grantEpoch,
-      businessRevision: grant.revision, grantRevision: grant.grantRevision };
+      businessRevision: grant.revision, grantRevision: grant.grantRevision,
+      noteRoot: grant.noteRoot, noteToken: grant.noteToken, noteGeneration: grant.noteGeneration,
+      notePaths: grant.notePaths, noteHashes: grant.noteHashes };
   }
   function owned(scope, proposal) {
     if (proposal.sessionId !== scope.sessionId || proposal.semesterId !== scope.semesterId) {
@@ -153,6 +162,32 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
     if (proposal.dryRun && proposal.dryRun.ok === false) {
       issues.push({ code: proposal.dryRun.conflict.code, message: proposal.dryRun.conflict.message,
         details: proposal.dryRun.conflict.details });
+    }
+    if (proposal.fileConflict) {
+      issues.push({ code: proposal.fileConflict.code, message: proposal.fileConflict.message,
+        details: proposal.fileConflict.details });
+    }
+    const fileChanged = (proposal.files || []).filter(file => !file.matchesBase)
+      .map(file => ({ path: file.path, state: file.state, baseHash: file.baseHash, currentHash: file.currentHash }));
+    if (fileChanged.length) issues.push({ code: 'EXTERNAL_CHANGE', message: '提案中的笔记文件已变化',
+      details: { files: fileChanged.slice(0, 20) } });
+    const fileTargets = proposal.files || [];
+    if (fileTargets.length) {
+      if (!scope.noteRoot || !Array.isArray(scope.notePaths) || scope.notePaths.length === 0) {
+        issues.push({ code: 'PERMISSION_DENIED', message: '当前没有可用的笔记授权根/目标集合' });
+      } else {
+        const targetSet = new Set(scope.notePaths);
+        if (proposal.fileScope && proposal.fileScope.root !== scope.noteRoot) {
+          issues.push({ code: 'PROPOSAL_SOURCE_STALE', message: '提案原始笔记根与当前授权根不一致' });
+        }
+        for (const file of fileTargets) {
+          if (!targetSet.has(file.path)) {
+            issues.push({ code: 'PERMISSION_DENIED', message: `文件 ${file.path} 不在当前授权目标集合` });
+          } else if (scope.noteHashes && scope.noteHashes[file.path] !== file.baseHash) {
+            issues.push({ code: 'EXTERNAL_CHANGE', message: `文件 ${file.path} 的基线哈希与当前授权不一致` });
+          }
+        }
+      }
     }
     return issues;
   }
@@ -225,7 +260,7 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
       let reviewId = null;
       const reviewVersion = (reviewVersions.get(proposal.id) || 0) + 1;
       let expiresAt = null;
-      if (reviewable) {
+      if (reviewable || proposal.status === 'approved') {
         reviewId = nonce();
         expiresAt = now() + ttlMs;
         reviews.set(reviewId, { mode, hostId: scope.hostId, sessionId: scope.sessionId,
@@ -233,7 +268,7 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
           generation: scope.generation, grantEpoch: scope.grantEpoch, businessRevision: scope.businessRevision,
           activeSemester: scope.activeSemester, scopeDigest: digest(scope), proposalId: proposal.id,
           proposalRevision: proposal.revision, contentHash: proposal.contentHash, reviewVersion,
-          reviewDigest: fullReviewDigest, createdAt: now(), expiresAt });
+          reviewDigest: fullReviewDigest, reviewOnly: !reviewable, createdAt: now(), expiresAt });
         reviewVersions.set(proposal.id, reviewVersion);
       }
       const data = { reviewId, reviewVersion, reviewDigest: fullReviewDigest, expiresAt, reviewable,
@@ -250,29 +285,33 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
       exact(input, ['mode', 'proposalId', 'reviewId']);
       const mode = modeOf(input);
       const proposalId = identifier(input.proposalId, 'proposalId');
-      const reviewId = identifier(input.reviewId, 'reviewId');
-      // Receipt-first: prove the immutable source may read this operation, then
-      // check the durable execution record. An expired grant or nonce must not
-      // prevent reconciling an already committed result (and must not write).
+      const reviewId = input.reviewId === undefined ? null : identifier(input.reviewId, 'reviewId');
+      // Receipt-first uses metadata only: an existing durable execution can be
+      // reconciled after reconnect/result loss without a fresh ticket, but only
+      // when identity, source, approval and root/owner checks pass. A missing
+      // ticket with no durable receipt is always rejected before any write.
       const human = humanScope(mode);
-      let proposal = call('review', { id: proposalId });
-      assertSource(mode, human, proposal, true);
-      if (proposal.semesterId !== human.activeSemester) {
-        reviews.delete(reviewId);
+      const metadata = typeof getTime()?.approval?.proposalMetadata === 'function'
+        ? call('proposalMetadata', { id: proposalId }) : call('review', { id: proposalId });
+      assertSource(mode, human, metadata, true);
+      if (metadata.semesterId !== human.activeSemester) {
+        if (reviewId) reviews.delete(reviewId);
         fail('SEMESTER_CHANGED', 'Proposal belongs to another semester');
       }
-      const key = uiKey(proposal);
+      const key = uiKey(metadata);
       const prior = call('executionByKey', { idempotencyKey: key });
       if (prior.found) {
-        if (!validReceipt(prior.execution, proposal, mode, human.hostId)) {
+        if (!validReceipt(prior.execution, metadata, mode, human.hostId)) {
           return { ok: false, error: { code: 'EXECUTION_CONFLICT',
             message: 'The durable execution under this key is not this proposal approval; no write was attempted',
             details: { executionId: prior.execution.id } } };
         }
-        return priorResult(prior.execution, proposal);
+        return priorResult(prior.execution, metadata);
       }
+      if (!reviewId) fail('REVIEW_REQUIRED', 'A fresh human review is required before execution');
       // No durable execution exists, so a fresh grant, review and confirmation
       // are mandatory before any new intent may be created.
+      let proposal = call('review', { id: proposalId });
       let scope = scopeFor(mode);
       owned(scope, proposal);
       assertSource(mode, scope, proposal);
@@ -283,9 +322,9 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
       if (issues.length) { reviews.delete(reviewId); fail('REVIEW_STALE', 'The proposal can no longer be executed; review again', { issues }); }
       const unknown = (proposal.unknownDurations || []).length;
       const choice = nativeConfirm({ type: 'warning', noLink: true, defaultId: 1, cancelId: 0,
-        buttons: ['取消', '批准并执行'], title: '批准并执行时间提案',
+        buttons: ['取消', '批准并执行'], title: (proposal.files || []).length ? (proposal.timeChangeCount ? '批准并执行混合提案' : '批准并执行文件提案') : '批准并执行时间提案',
         message: '只会写入下方这一个已审核修订；批准仅对当前范围有效，不是永久权限。',
-        detail: `会话：${scope.sessionId}\n学期：${scope.semesterId}\n提案：${proposal.id}\n修订：r${proposal.revision}\n完整哈希：${proposal.contentHash}\n审核摘要：${record.reviewDigest}\n变更：${proposal.changeCount} 项\n基线业务版本：${proposal.baseRevision} / 当前：${proposal.currentRevision}\n未知耗时：${unknown} 项\n批准后如范围、学期、模型、授权代次或实体版本变化，本次批准自动作废。` });
+        detail: `会话：${scope.sessionId}\n学期：${scope.semesterId}\n提案：${proposal.id}\n修订：r${proposal.revision}\n完整哈希：${proposal.contentHash}\n审核摘要：${record.reviewDigest}\n变更：${proposal.changeCount} 项（时间 ${proposal.timeChangeCount ?? proposal.changeCount} / 文件 ${proposal.fileChangeCount ?? 0}）\n文件目标：${(proposal.files || []).map(file => `${file.path} ${file.baseHash || '—'}→${file.afterHash || '—'}`).join('；') || '无'}\n笔记根 identity：${proposal.fileScope?.root || '无'}\nprivateRoot identity：${proposal.fileScope?.privateRoot || '无'}\nnoteScopeDigest：${scope.noteScopeDigest || '无'}\n基线业务版本：${proposal.baseRevision} / 当前：${proposal.currentRevision}\n未知耗时：${unknown} 项\n批准后如范围、学期、模型、授权代次、笔记 token/root 或实体版本变化，本次批准自动作废。` });
       if (choice !== 1) return { ok: false, error: { code: 'REVIEW_CANCELLED', message: '用户取消了本次批准' } };
       scope = scopeFor(mode);
       proposal = call('review', { id: proposalId });
@@ -369,7 +408,9 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
           try {
             const execution = call('execution', { executionId: row.executionId });
             entry.execution = { id: execution.id, status: execution.status, result: execution.result,
-              undoResult: execution.undoResult, error: execution.error, approval: execution.approval };
+              undoResult: execution.undoResult, error: execution.error, approval: execution.approval,
+              recoveryRequired: execution.status === 'needs_recovery' };
+            if (row.status !== 'undo_conflict' && execution.status === 'needs_recovery') entry.status = 'needs_recovery';
           } catch { entry.execution = null; }
         }
         return entry;
@@ -400,7 +441,9 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
         activeSemester: scope.activeSemester, executionId,
         previewDigest: digest({ executionId, revision: preview.revision,
           changes: preview.changes.map(change => ({ entityType: change.entityType, entityId: change.entityId,
-            currentVersion: change.currentVersion, afterClock: change.afterClock, matches: change.matches })) }),
+            currentVersion: change.currentVersion, afterClock: change.afterClock, matches: change.matches })),
+          files: (preview.files || []).map(file => ({ path: file.path, currentHash: file.currentHash,
+            expectedHash: file.afterHash, state: file.state, matches: file.matches })) }),
         createdAt: now(), expiresAt: now() + ttlMs });
       data.undoId = undoId;
       return { ok: true, data };
@@ -432,7 +475,7 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
       const choice = nativeConfirm({ type: 'warning', noLink: true, defaultId: 1, cancelId: 0,
         buttons: ['取消', '确认撤销'], title: '撤销时间执行批次',
         message: '只会按执行记录恢复受影响实体；若期间被编辑则拒绝覆盖并保留你的修改。',
-        detail: `执行：${executionId}\n提案：${proposal.id}\n影响实体：${preview.changeCount} 个\n当前业务版本：${preview.revision}\n撤销会保留审计，且不会删除之后无关的修改。` });
+        detail: `执行：${executionId}\n提案：${proposal.id}\n影响实体：${preview.changeCount} 个\n文件：${(preview.files || []).map(file => `${file.path} ${file.state} current ${file.currentHash?.slice(0, 20) || '—'} → before ${file.beforeHash?.slice(0, 20) || '—'}`).join('；') || '无'}\n当前业务版本：${preview.revision}\n撤销会保留审计，且不会删除之后无关的修改。` });
       if (choice !== 1) return { ok: false, error: { code: 'REVIEW_CANCELLED', message: '用户取消了撤销' } };
       if (record.expiresAt < now()) { undos.delete(undoId); fail('REVIEW_STALE', 'The undo preview expired during confirmation; preview again'); }
       const againScope = humanScope(mode);
@@ -448,6 +491,72 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
         revision: proposal.revision, status: 'undone' } } };
     } catch (error) { return errorResult(error); }
   }
+  function recoveryDigest(executionId, preview) {
+    return digest({ executionId, direction: preview.direction, status: preview.status,
+      files: (preview.files || []).map(file => ({ path: file.path, beforeHash: file.beforeHash,
+        afterHash: file.afterHash, currentHash: file.currentHash, state: file.state })) });
+  }
+  function recoveryPreview(input) {
+    try {
+      prune();
+      exact(input, ['mode', 'executionId']);
+      const mode = modeOf(input);
+      const executionId = identifier(input.executionId, 'executionId');
+      const scope = humanScope(mode);
+      const execution = call('execution', { executionId });
+      assertHumanExecution(mode, scope, execution);
+      const preview = call('recoveryPreview', { executionId });
+      const recoveryId = nonce();
+      recoveries.set(recoveryId, { mode, hostId: scope.hostId, sessionId: scope.sessionId,
+        activeSemester: scope.activeSemester, executionId,
+        previewDigest: recoveryDigest(executionId, preview), createdAt: now(), expiresAt: now() + ttlMs });
+      return { ok: true, data: { recoveryId, preview, scope: humanPublic(scope),
+        execution: { id: execution.id, status: execution.status } } };
+    } catch (error) { return errorResult(error); }
+  }
+  function recover(input) {
+    try {
+      prune();
+      exact(input, ['mode', 'executionId', 'recoveryId']);
+      const mode = modeOf(input);
+      const executionId = identifier(input.executionId, 'executionId');
+      const recoveryId = identifier(input.recoveryId, 'recoveryId');
+      const scope = humanScope(mode);
+      const execution = call('execution', { executionId });
+      assertHumanExecution(mode, scope, execution);
+      const record = recoveries.get(recoveryId);
+      if (!record || record.expiresAt < now()) fail('REVIEW_STALE', 'The recovery preview expired; preview again');
+      sameRecoveryRecord(record, scope, executionId);
+      let preview = call('recoveryPreview', { executionId });
+      if (record.previewDigest !== recoveryDigest(executionId, preview)) {
+        recoveries.delete(recoveryId);
+        fail('REVIEW_STALE', 'The recovery preview changed; preview again');
+      }
+      const choice = nativeConfirm({ type: 'warning', noLink: true, defaultId: 1, cancelId: 0,
+        buttons: ['取消', '确认恢复'], title: '恢复中断的文件执行',
+        message: '只会按持久 journal 恢复该批次的文件/时间状态；后续外部编辑不会被覆盖。',
+        detail: `执行：${executionId}\n提案：${execution.proposalId || '—'}\n文件：${(preview.files || []).map(file => `${file.path} ${file.state} before ${file.beforeHash?.slice(0, 16) || '—'} / after ${file.afterHash?.slice(0, 16) || '—'}`).join('；') || '无'}\n根 identity：${preview.roots?.root || '未提供'}\nprivateRoot identity：${preview.roots?.privateRoot || '未提供'}\n恢复会保留后续用户修改与审计，不会自动新建执行。` });
+      if (choice !== 1) return { ok: false, error: { code: 'REVIEW_CANCELLED', message: '用户取消了恢复' } };
+      if (record.expiresAt < now()) { recoveries.delete(recoveryId); fail('REVIEW_STALE', 'The recovery preview expired during confirmation; preview again'); }
+      const againScope = humanScope(mode);
+      sameRecoveryRecord(record, againScope, executionId);
+      preview = call('recoveryPreview', { executionId });
+      if (record.previewDigest !== recoveryDigest(executionId, preview)) {
+        recoveries.delete(recoveryId);
+        fail('REVIEW_STALE', 'The recovery preview changed while awaiting confirmation; preview again');
+      }
+      recoveries.delete(recoveryId);
+      const result = call('recover', { executionId });
+      return { ok: true, data: { execution: result,
+        proposal: execution.proposalId ? { id: execution.proposalId, status: result.status } : null } };
+    } catch (error) { return errorResult(error); }
+  }
+  function sameRecoveryRecord(record, scope, executionId) {
+    if (record.mode !== scope.mode || record.hostId !== scope.hostId || record.sessionId !== scope.sessionId
+      || record.activeSemester !== scope.activeSemester || record.executionId !== executionId) {
+      fail('REVIEW_STALE', 'The Session, semester or view changed; preview recovery again');
+    }
+  }
   function humanPublic(scope) {
     return { mode: scope.mode, hostId: scope.hostId, sessionId: scope.sessionId,
       activeSemester: scope.activeSemester };
@@ -461,14 +570,17 @@ function createApprovalController({ getTime, getBroker, getContext, getActiveSem
   function samePreview(record, executionId, preview) {
     const previewDigest = digest({ executionId, revision: preview.revision,
       changes: preview.changes.map(change => ({ entityType: change.entityType, entityId: change.entityId,
-        currentVersion: change.currentVersion, afterClock: change.afterClock, matches: change.matches })) });
+        currentVersion: change.currentVersion, afterClock: change.afterClock, matches: change.matches })),
+      files: (preview.files || []).map(file => ({ path: file.path, currentHash: file.currentHash,
+        expectedHash: file.afterHash, state: file.state, matches: file.matches })) });
     return record.previewDigest === previewDigest;
   }
   function invalidate(mode) {
     for (const [key, record] of reviews) if (!mode || record.mode === mode) reviews.delete(key);
     for (const [key, record] of undos) if (!mode || record.mode === mode) undos.delete(key);
+    for (const [key, record] of recoveries) if (!mode || record.mode === mode) recoveries.delete(key);
   }
 
-  return Object.freeze({ review, execute, withdraw, history, undoPreview, undo, invalidate });
+  return Object.freeze({ review, execute, withdraw, history, undoPreview, undo, recoveryPreview, recover, invalidate });
 }
 module.exports = { createApprovalController, MAX_REVIEW_BYTES };

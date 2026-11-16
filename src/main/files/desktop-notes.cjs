@@ -17,7 +17,7 @@ function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
    check(!disposed,'窗口已关闭');const root=path.resolve(selected.filePaths[0]),privateRoot=path.join(privateDirectory,'notes-snapshots',hash(root.toLowerCase()));
    fs.mkdirSync(privateRoot,{recursive:true});const notes=createNotes({root,privateRoot});
    const drafts=createDrafts({root,privateRoot,fault});
-   connection={token:randomUUID(),name:path.basename(root),root,privateRoot,notes,drafts};dirty=false;draftPath=null;
+   connection={token:randomUUID(),generation:randomUUID(),name:path.basename(root),root,privateRoot,notes,drafts};dirty=false;draftPath=null;
    return {canceled:false,...methods.status({})};
   },
   draft(input){object(input,['token','dirty']);connected(input);check(typeof input.dirty==='boolean','Invalid draft state');dirty=input.dirty;return {dirty};},
@@ -78,10 +78,18 @@ function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
  };
  const adapter=Object.freeze({
   get roots(){connected({token:connection?.token});return connection.notes.roots;},
+  get token(){connected({token:connection?.token});return connection.token;},
+  get generation(){connected({token:connection?.token});return connection.generation;},
+  validateRoots(){connected({token:connection?.token});return connection.notes.validateRoots();},
+  byteLength(input){connected({token:connection?.token});return connection.notes.byteLength(input);},
   read(input){connected({token:connection?.token});return connection.notes.read(input);},
   scope(input,grants){connected({token:connection?.token});return connection.notes.scope(input,grants);},
   prepare(input){connected({token:connection?.token});return connection.notes.prepare(input);},
   preview(change){connected({token:connection?.token});return connection.notes.preview(change);},
+  preflight(changes,recovery,undo){connected({token:connection?.token});return connection.notes.preflight(changes,recovery,undo);},
+  replace(change,targetBefore,recovery,fault){connected({token:connection?.token});return connection.notes.replace(change,targetBefore,recovery,fault);},
+  inspect(changes){connected({token:connection?.token});return connection.notes.inspect(changes);},
+  assertBase(change,undo){connected({token:connection?.token});return connection.notes.assertBase(change,undo);},
   list(input,grants){connected({token:connection?.token});return connection.notes.list(input,grants);},
 });
 return {adapter,get dirty(){return dirty;},get busy(){return busy;},discard(){if(connection&&draftPath)connection.drafts.drop(draftPath);dirty=false;},dispose(){disposed=true;connection=null;},async call(method,input){

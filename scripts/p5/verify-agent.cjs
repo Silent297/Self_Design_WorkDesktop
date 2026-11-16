@@ -2,10 +2,10 @@ const {_electron}=require('playwright'),fs=require('node:fs'),path=require('node
 const {randomUUID,createHash}=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {root,prepare}=require('../p3/runtime.cjs'),{fixture}=require('../../tests/p5/fixture.cjs');
 const runDir=path.join(root,'_work/p5',`p5-01b5b-desktop-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
-const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/gateway-agent.js','src/renderer/owned-agent.js','src/renderer/model-config.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','scripts/p3/verify-layout.cjs','scripts/p3/verify-overall.cjs','package.json','dist/renderer.js'];
+const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/gateway-agent.js','src/renderer/owned-agent.js','src/renderer/notes.js','src/renderer/model-config.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','scripts/p3/verify-layout.cjs','scripts/p3/verify-overall.cjs','package.json','dist/renderer.js'];
 sourceFiles.push('src/main/agent/owned-conversation-service.cjs','tests/p5/service.test.cjs');
-sourceFiles.push('src/main/agent/business-tools.cjs','tests/p5/business-tools.test.cjs','src/main/time/workbench.cjs','src/main/time/desktop.cjs','src/main/files/desktop-notes.cjs');
-sourceFiles.push('src/main/agent/approval-controller.cjs','tests/p5/approval.test.cjs','src/main/storage/database.cjs');
+sourceFiles.push('src/main/agent/business-tools.cjs','tests/p5/business-tools.test.cjs','src/main/time/workbench.cjs','src/main/time/desktop.cjs','src/main/files/desktop-notes.cjs','src/main/files/notes.cjs');
+sourceFiles.push('src/main/agent/approval-controller.cjs','tests/p5/approval.test.cjs','tests/p5/file-approval.test.cjs','tests/p5/file-kill-child.cjs','src/main/storage/database.cjs');
 sourceFiles.push('src/main/agent/owned-desktop.cjs','tests/p5/owned-desktop.test.cjs');
 sourceFiles.push('src/main/agent/recent-messages.cjs','tests/p5/recent.test.cjs');
 sourceFiles.push('src/main/agent/close-gate.cjs','tests/p5/close.test.cjs');
@@ -26,7 +26,7 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:180000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 166\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 185\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -416,6 +416,102 @@ const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m
    assert.equal(unchanged.title,'P5-03 审核模板');
    assert.ok(!(await page.locator('.todo-row').allTextContents()).join(' ').includes('P5-03 过期审核'));
    const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'p5-03-review-execute-undo.png'),Buffer.from(png,'base64'),{flag:'wx'});
+  });
+  await check('business-tools-notes-clean-checkpoint-refresh-and-undo',async()=>{
+   const notesRoot=path.join(runDir,'p5-04-clean-checkpoint');fs.mkdirSync(notesRoot,{recursive:true});
+   fs.writeFileSync(path.join(notesRoot,'selected.md'),'# clean base\n',{flag:'wx'});
+   await app.evaluate(({dialog},parts)=>{dialog.showMessageBoxSync=()=>1;dialog.showOpenDialog=async(_p,o)=>o.properties?.includes('openDirectory')?{canceled:false,filePaths:[parts.root]}:{canceled:false,filePaths:[parts.selected]};},{root:notesRoot,selected:path.join(notesRoot,'selected.md')});
+   await page.locator('nav [data-action="open"][data-id="notes"]').click();
+   await page.locator('[data-note="pick"]').click();
+   await page.locator('.notes-tree button[data-path="selected.md"]').waitFor({timeout:10000});
+   await page.locator('.notes-tree button[data-path="selected.md"]').click();
+   await page.locator('.notes-path').filter({hasText:'selected.md'}).waitFor();
+   const token=(await page.evaluate(()=>window.workbench.notes('status',{}))).data.token;
+   const current=await page.evaluate(t=>window.workbench.notes('read',{token:t,path:'selected.md'}),token);
+   await page.evaluate(({t,baseHash,baseBody})=>window.workbench.notes('checkpoint',{token:t,path:'selected.md',baseHash,baseBody,body:'# persisted draft\n'}),{t:token,baseHash:current.data.sha256,baseBody:current.data.body});
+   await page.evaluate(t=>window.workbench.notes('draft',{token:t,dirty:false}),token);
+   assert.ok((await page.evaluate(t=>window.workbench.notes('checkpoints',{token:t}),token)).data.some(row=>row.path==='selected.md'));
+   if(!(await synthetic.isVisible()))await page.locator('nav [data-action="open"][data-id="agent"]').click();
+   await selectMode('synthetic');if((await ownedStatus()).data.phase!=='connected')await connectOwned();
+   let status=await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}));
+   if(status.data.granted){await synthetic.locator('[data-owned="revokeTools"]').click();await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted===false;});}
+   await synthetic.locator('[data-owned="authorizeTools"]').click();
+   await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.noteCount>=1;});
+   const existingIds=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.map(p=>p.id);
+   await page.getByLabel('验证消息',{exact:true}).fill(`[tool:notes_propose_changes]${JSON.stringify({files:[{path:'selected.md',after:'# clean after\n'}]})}`);
+   await synthetic.locator('[data-owned="send"]').click();
+   await waitState(async ids=>{const r=await window.workbench.businessTools('proposals',{mode:'synthetic-validation'});return r.ok&&r.data.proposals.some(p=>!ids.includes(p.id));},existingIds);
+   const pending=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.find(p=>!existingIds.includes(p.id));
+   await page.waitForTimeout(250);
+   await page.evaluate(id=>document.querySelector(`[data-agent-view="synthetic"] .owned-proposals [data-owned="reviewProposal"][data-id="${id}"]`).click(),pending.id);
+   await synthetic.locator('.owned-review-actions [data-owned="approveExecute"]').click();
+   await page.waitForFunction(async t=>{const r=await window.workbench.notes('read',{token:t,path:'selected.md'});return r.ok&&r.data.body==='# clean after\n';},token);
+   assert.ok((await page.locator('.notes-editor .cm-content').first().textContent()).includes('# clean base'));
+   assert.ok((await page.evaluate(t=>window.workbench.notes('checkpoints',{token:t}),token)).data.some(row=>row.path==='selected.md'));
+   assert.ok((await page.locator('.notes-recovery').first().textContent()).includes('1 份'));
+   assert.ok((await page.locator('.notes-external').first().textContent()).includes('草稿'));
+   await page.evaluate(t=>window.workbench.notes('dropDraft',{token:t,path:'selected.md'}),token);
+   await page.locator('nav [data-action="open"][data-id="notes"]').click();
+   // Re-selecting the current file preserves its editor; explicitly reload saved bytes.
+   await page.locator('[data-note="reload"]').click();
+   await page.waitForFunction(async t=>{const r=await window.workbench.notes('read',{token:t,path:'selected.md'});return r.ok&&r.data.body==='# clean after\n';},token);
+   try{await page.waitForFunction(()=>[...document.querySelectorAll('.notes-editor .cm-content')].some(el=>el.offsetParent!==null&&el.textContent.includes('# clean after')));}catch(e){console.error('CLEAN_DOM',await page.locator('.notes-editor .cm-content:visible').textContent(),await page.locator('.notes-path:visible').textContent(),await page.locator('.notes-status:visible').textContent(),(await page.evaluate(t=>window.workbench.notes('read',{token:t,path:'selected.md'}),token)).data.body,await page.evaluate(()=>[...document.querySelectorAll('.notes-editor .cm-content')].map(el=>[el.offsetParent!==null,el.textContent])));throw e;}
+   if(!(await synthetic.isVisible()))await page.locator('nav [data-action="open"][data-id="agent"]').click();
+   await synthetic.locator('.owned-executions [data-owned="undoPreview"]').first().click();
+   await synthetic.locator('.owned-undo').waitFor();
+   await synthetic.locator('.owned-undo [data-owned="undoConfirm"]').click();
+   await page.waitForFunction(async t=>{const r=await window.workbench.notes('read',{token:t,path:'selected.md'});return r.ok&&r.data.body==='# clean base\n';},token);
+   // Agent actions may hide the notes pane; its retained editor must still refresh.
+   await page.waitForFunction(()=>[...document.querySelectorAll('.notes-editor .cm-content')].some(el=>el.textContent.includes('# clean base')));
+   await page.locator('nav [data-action="open"][data-id="notes"]').click();
+   await page.waitForFunction(()=>[...document.querySelectorAll('.notes-editor .cm-content')].some(el=>el.offsetParent!==null&&el.textContent.includes('# clean base')));
+  });
+  await check('business-tools-notes-review-execute-draft-and-refresh',async()=>{
+   const notesRoot=path.join(runDir,'p5-04-notes');fs.mkdirSync(notesRoot,{recursive:true});
+   fs.writeFileSync(path.join(notesRoot,'selected.md'),'# P5-04 before\n',{flag:'wx'});
+   await app.evaluate(({dialog},parts)=>{dialog.showMessageBoxSync=()=>1;dialog.showOpenDialog=async(_p,o)=>o.properties?.includes('openDirectory')?{canceled:false,filePaths:[parts.root]}:{canceled:false,filePaths:[parts.selected]};},{root:notesRoot,selected:path.join(notesRoot,'selected.md')});
+   await page.locator('nav [data-action="open"][data-id="notes"]').click();
+   await page.locator('[data-note="pick"]').click();
+   await page.locator('.notes-tree button[data-path="selected.md"]').waitFor({timeout:10000});
+   await page.locator('.notes-tree button[data-path="selected.md"]').click();
+   await page.locator('.notes-path').filter({hasText:'selected.md'}).waitFor();
+   const editor=page.locator('.notes-editor .cm-content');await editor.click();await page.keyboard.press('Control+A');await page.keyboard.insertText('P5-04 draft keep\n');
+   await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();
+   const beforeDisk=fs.readFileSync(path.join(notesRoot,'selected.md'));
+   if(!(await synthetic.isVisible()))await page.locator('nav [data-action="open"][data-id="agent"]').click();
+   await selectMode('synthetic');if((await ownedStatus()).data.phase!=='connected')await connectOwned();
+   let status=await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}));
+   if(status.data.granted){await synthetic.locator('[data-owned="revokeTools"]').click();await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted===false;});}
+   await synthetic.locator('[data-owned="authorizeTools"]').click();
+   await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'synthetic-validation'});return r.ok&&r.data.granted&&r.data.noteCount>=1;});
+   const existingIds=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.map(p=>p.id);
+   await page.getByLabel('验证消息',{exact:true}).fill(`[tool:notes_propose_changes]${JSON.stringify({files:[{path:'selected.md',after:'# P5-04 after\n'}]})}`);
+   await synthetic.locator('[data-owned="send"]').click();
+   await waitState(async ids=>{const r=await window.workbench.businessTools('proposals',{mode:'synthetic-validation'});return r.ok&&r.data.proposals.some(p=>!ids.includes(p.id));},existingIds);
+   const pending=(await page.evaluate(()=>window.workbench.businessTools('proposals',{mode:'synthetic-validation'}))).data.proposals.find(p=>!existingIds.includes(p.id));
+   await page.waitForTimeout(250);
+   await page.evaluate(id=>document.querySelector(`[data-agent-view="synthetic"] .owned-proposals [data-owned="reviewProposal"][data-id="${id}"]`).click(),pending.id);
+   await synthetic.locator('.owned-review-files').waitFor();
+   const fileReview=await synthetic.locator('.owned-review-files').textContent();
+   assert.ok(fileReview.includes('selected.md')&&fileReview.includes('BOM')&&fileReview.includes('before:'));
+   const reviewCard=(await synthetic.locator('.owned-review-card').textContent());
+   assert.ok(reviewCard.includes('笔记根')&&reviewCard.includes('noteScopeDigest'));
+   await synthetic.locator('.owned-review-actions [data-owned="approveExecute"]').click();
+   await page.waitForFunction(async()=>{const s=await window.workbench.notes('status',{});if(!s.ok||!s.data.connected)return false;const r=await window.workbench.notes('read',{token:s.data.token,path:'selected.md'});return r.ok&&r.data.body==='# P5-04 after\n';});
+   await page.waitForFunction(()=>document.querySelector('.notes-external')?.textContent.includes('原文件已被外部修改'));
+   assert.ok((await editor.textContent()).includes('P5-04 draft keep'));
+   assert.notDeepEqual(fs.readFileSync(path.join(notesRoot,'selected.md')),beforeDisk);
+   assert.equal((await page.evaluate(()=>window.workbench.businessTools('status',{mode:'synthetic-validation'}))).data.granted,true);
+   await synthetic.locator('.owned-executions [data-owned="undoPreview"]').waitFor();
+   await synthetic.locator('.owned-executions [data-owned="undoPreview"]').first().click();
+   await synthetic.locator('.owned-undo').waitFor();
+   assert.ok((await synthetic.locator('.owned-undo').textContent()).includes('selected.md'));
+   await synthetic.locator('.owned-undo [data-owned="undoConfirm"]').click();
+   await page.waitForFunction(async()=>{const st=await window.workbench.notes('status',{});const r=await window.workbench.notes('read',{token:st.data.token,path:'selected.md'});return r.ok&&r.data.body==='# P5-04 before\n';});
+   assert.ok((await editor.textContent()).includes('P5-04 draft keep'));
+   await synthetic.locator('.owned-executions [data-owned="checkReceipt"]').first().click();
+   await synthetic.locator('.owned-status').filter({hasText:'持久记录显示该批次已撤销'}).waitFor();
+   if(!(await synthetic.isVisible()))await page.locator('nav [data-action="open"][data-id="agent"]').click();
   });
   await check('business-tools-real-mode-shared-authorization',async()=>{
    const config=await page.evaluate(()=>window.workbench.modelConfig('configure',{baseURL:'https://model.invalid/v1',model:'test-model',apiKey:'fake-test-secret',contextWindow:32768,maxTokens:1024}));

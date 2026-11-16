@@ -95,8 +95,8 @@ function createWindow() {
   function getTime() {
       if (!time) {
         fs.mkdirSync(app.getPath('userData'),{recursive:true});
-        time = require('./time/desktop.cjs').createDesktopTime(path.join(app.getPath('userData'),'time-workbench.sqlite'));
-        time.subscribe(change => { if (!win.isDestroyed()) win.webContents.send('time:changed',change); });
+        time = require('./time/desktop.cjs').createDesktopTime(path.join(app.getPath('userData'),'time-workbench.sqlite'), { getNotes: () => notes.adapter });
+        time.subscribe(change => { if (!win.isDestroyed()) win.webContents.send(change?.type === 'notes.changed' ? 'notes:changed' : 'time:changed', change); });
       }
       return time;
   }
@@ -230,12 +230,16 @@ function createWindow() {
       }
       const approvalFields = { review:['mode','proposalId'], execute:['mode','proposalId','reviewId'],
         withdraw:['mode','proposalId','reviewId'], undoPreview:['mode','executionId'],
-        undo:['mode','executionId','undoId'], history:['mode'] };
+        undo:['mode','executionId','undoId'], recoveryPreview:['mode','executionId'],
+        recover:['mode','executionId','recoveryId'], history:['mode'] };
       if (Object.hasOwn(approvalFields, method)) {
         const allowed = approvalFields[method], keys = Object.keys(input);
-        if (keys.some(key => !allowed.includes(key)) || allowed.some(key => key !== 'mode' && input[key] === undefined)) {
+        const optional = method === 'execute' ? ['reviewId'] : [];
+        if (keys.some(key => !allowed.includes(key))
+          || allowed.some(key => key !== 'mode' && !optional.includes(key) && input[key] === undefined)) {
           return businessError('INVALID_REQUEST');
         }
+        if (input.reviewId !== undefined && method !== 'execute') return businessError('INVALID_REQUEST');
         return approvals[method](input);
       }
       if (method === 'authorize') {
