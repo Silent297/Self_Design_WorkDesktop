@@ -4,6 +4,14 @@
 
 ## 目标
 
+## P6-01 指定备份只读预检（T0098）
+
+2026-11-16 by codex：用户已明确指定本次业务备份为唯一只读源；仅对此文件 stat/read/hash，源绝对路径只留 ignored 私有 manifest/复现脚本。父已核实常规非链接文件、246074 字节，T0098/E0250 登记；Qoder DeepSeek-Flash/high 子 Agent（用户默认1M）分别执行唯一隔离预检与独立审查。原始业务正文/AI/凭据不进入模型上下文或 Git。
+
+- [x] 2026-11-16 by codex：v2源2学期，原始字节SHA `2f24efec1fd141031abdcdcad22a69cd107408df1521ce7d82e14cf9c17ad687` 前/后及独立复核一致；业务快照白名单，无AI/会话/凭据字段。完整源在新空隔离目标以overwrite只preview；批次 `aa55efc4-04e8-4080-a11a-f93ae51e4f46` rev1、contentHash `sha256:8b5a6e284acc26453745304cd1f26a43c6a14475e2be2ae26c713ce54ba76820`，状态pending、approve/execute均未发生。
+- [x] 2026-11-16 by codex：16课程/201待办/459日程源与计划数量Δ均0，678映射/孤儿0；404差异全部absent缺省补齐（201预计分钟、201可拆分、2课程分类），无已有值改写、unknown/errors0。目标业务/执行/审批表0，只有batch1/id_map678/audit preview1；25执行断言、42只读验证、81独立检查均通过。私有快照/SQLite/完整字段值仅_work不进Git；独立报告 `_work/p6-01/review/final-review.md`。
+- [x] 2026-11-16 by codex：已输出 `docs/迁移核验报告.md` 的只读预检部分，独立数据/隔离PASS，路径私有范围（含历史/修订备份）与canonical/文件字节hash标签已纠正并由父核metadata。T0098/E0251销账仅表示预检产物完成，共享check仍其他项目既有ERR7/WARN0，无新增；按既有授权收尾本轮唯一local提交，实际提交见Git。具体批次仍pending，P6-01整体需用户审阅批准，approve/execute/正式导入/安装均未授权、未执行。
+
 ## P5-04 末轮独立复核（T0097）
 
 2026-11-16 by codex：用户确认子 Agent 已可正常启动并要求继续。以干净提交 `96e184d` 为复核基线，T0097/E0248 已登记；两位 Qoder DeepSeek-Flash/high 子 Agent 使用用户默认 1M 上下文，分别只读复核代码与最终证据。主 Agent 协调，未开放真实数据或提供商应用请求。
