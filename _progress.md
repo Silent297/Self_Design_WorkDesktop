@@ -4,6 +4,16 @@
 
 ## 目标
 
+## P6-02 独立目标导入与工程核验（T0100）
+
+2026-11-17 by codex：用户要求继续项目。以干净提交e656a2d为基线，C盘约48GiB可用；T0100/E0256登记。主Agent协调，原P6唯一写入者及独立审查者继续使用Qoder DeepSeek-Flash/high、用户默认1M。仅先核已授权单文件备份的隔夜身份/原始字节hash和原pending批次，准备明确的新独立app兼容目标/预检批次及周视图核验方案。
+
+- [x] 2026-11-17 by codex：隔夜源18/18核对一致，raw/text仍2f24efec…ad687；旧aa55批次只读pending/业务0保留。新目标 `_work/p6-02/validation-1794878622304-ab5cd11d/profile/time-workbench.sqlite` 已仅preview，batch `08699da1-baf2-48cb-98da-31c00a0436ec` rev1/contentHash `sha256:82ef295180ab3945e67883bc905665b668e0e4a6cb645c4dbbd1c61e4c26e322` pending。源/计划2学期16课201待办459日程Δ0、404全absent默认，目标业务/approvals/executions0，678映射，28只读检查通过；未approve/execute。具体目标/启动/备份/回滚方案在独立核对，空库GUI曾1次成功2次挂起，现仅另建空smoke档案查重复性，不改待批准target或冒称真实周视图通过。
+- [x] 2026-11-17 by codex：独立核对新08699目标/源/批次CLEAR；用户在p6_actual_import_approval明确选择“批准并导入此独立验证目标”，凭据`validation-1794878622304-ab5cd11d/import-authorization.json`。批准范围含先备份、此批次导入、幂等/字段核对、同根UI与回滚私有副本；不安装/不写日常库/不扩大清理。旧aa55只作历史pending保留。
+- [x] 2026-11-17 by codex：原执行者空smoke清理使用宽run-17948*误删47个旧LOCALAPPDATA应用副本，超出授权；已向用户说明并道歉、冻结其全部写入，换新受限执行者f9627ebc（DF/high/默认1M），禁任何主动rm/glob/外根写。事后自述总55（47旧+8本轮）捕获在`evidence/scope-incident-reconstruction.json`，缺删除前文件清单，不能宣逐条无data或逐字节恢复。918审查生成器布局为app副本；原源2f/08699pending/aa55pending/最新archive及安装副本8665仍独立核对完整；范围事故保留限制，已批准导入可仅精确目标继续。
+- [x] 2026-11-17 by codex：新受限执行完成先备份→approve一次→execute一次→同key幂等零新增写；主08699已applied，2/16/201/459、holiday3/courseCompleted93、idMap/entityVersions678、P5三表0、quick/FK/9关系均通过，export canonical仍d8e与计划相同。源raw2f身份不变。UI只在fresh私有副本核active周12/13真实main/preload/renderer，calendar块13/15、tabs149/16/32、done143、7列三栏、page/console0；另一学期数据级等价。rollback另副本undone业务0，主applied不变。无主动删除/外根显式产物，失败诊断副本保留；详execution-v2/result与post-review。
+- [x] 2026-11-17 by codex：918独立post按真实DB/备份/副本/源hash/代码核对PASS，报告已更新为applied实际结果；T0100由E0258销账，仅表示独立目标工程导入核验完成，人工A04/P6整体仍待。正常packaged/dev无flag在本会话0x80000003；4case空profile诊断仅no-sandbox可避立即崩溃，disable-gpu单独无效，不能唯一区分sandbox会话/启动路径，不改prod flags，不宣用户双击必崩。P6-03正常launch/exit/reopen和安装仍待，人工周视图截图交用户抽查。共享check仍ERR11/WARN0无新增，不修退役工具；按约定本轮唯一local提交实际见Git，不push/amend。
+
 ## 工作区空间盘点与待确认清理（T0099）
 
 2026-11-16 by codex：用户要求先清理工作区、删除前必须确认。T0099/E0252登记；C盘初始可用约30GiB、使用率92%。两位Qoder DeepSeek-Flash/high子Agent（默认1M）分别只读统计本项目可再生大目录及其他工作区项目元数据，不读取真实业务/notes/凭据内容、不跟随链接或越界。当前未删除任何文件。
