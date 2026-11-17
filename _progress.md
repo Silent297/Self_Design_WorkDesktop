@@ -1,8 +1,25 @@
 # Self_Design_WorkDesktop 方案讨论进度
 
-> 项目：Self_Design_WorkDesktop | 更新：2026-11-13 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）
+> 项目：Self_Design_WorkDesktop | 更新：2026-11-17 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）
 
 ## 目标
+
+## P6-03 正常启动、发布与恢复验证（T0102，用户终止）
+
+**2026-11-17 用户明确终止本轮任务。T0102按未完成封存，不记done；自动目标已pause/disarm，两子Agent已停止，防睡眠守护已释放。只做记录/台账/Git收尾，不再安装、探针、构建、升级、卸载或清理。21:15:58只读核固定target/两HKCU均不存在，匹配本轮validation根的进程为空。问题、候选缺口、时间估计和最短恢复顺序见[暂停与问题清单](docs/P6-03暂停与问题清单.md)。原授权不触发自动续跑，须用户明确恢复；所有新hash未获替换安装批准。以下为历史按时点记录。**
+
+2026-11-17 19:44 by codex：用户告知子Agent现在可用，恢复原下派协作模式；新DF/high唯一诊断实现者6e3e24f1与fresh只读审查者f04d54de，旧失败会话不重复启动。已重新读看板确认T0102仍唯一同项目in_progress，Git仅本轮三文档变化；18:15旧防睡眠守护正常到期已收输出，新守护bash-b26dee36b37249e3已启动。所有原/ZIP setup实际执行仍暂停，恢复仅先核断点/进程并继续有区别的诊断与必要build，不复跑既有通过探针；新哈希安装仍需具体替换授权。
+
+2026-11-17 20:09 by codex：f04已实际响应，独立审查发现新P2/诊断以top-level计数掩盖75/98或91/98的漏文件（长staging路径有超限模式，尚不能用于解释原clean失败）；diag-install默认还含真实Programs/HKCU写分支，wrapper开sandbox不足以当Root-only本体。父已撤回此前条件UI放行并暂停全部probe/setup执行，要求源码fail-closed且彻底无真实注册/卸载分支、短TEMP与mock均只在Root、递归98manifest/总字节/逐文件SHA、忠实ErrorFlag/栈后再freeze审。20:09父精确只读核target/两HKCU全部false；未因此清理/卸载/修ACL。原实际NSIS根因仍未证，新P2不得记PASS或支持v2。
+
+2026-11-17 20:49 by codex：observer2的O1/O2/O3/O6经f04独立CLEAR，父明确放行原5831一次actual纯NoClick观测。实际WMI参数正确；PEB CWD从exe所在目录转到t-a2b4d941/nsgE859.tmp/7z-out后未恢复；先捕获CopyFiles重试框，后捕获exact授权目录内Uninstall SelfDesignWorkDesktopP6Validation-b2a1ba4a.exe不能写的Abort/Retry/Ignore框，用户同刻截图相符；随后系统返回exit2，observer无点击/关闭/kill，外部人工交互未知，不宣自行自然退出。target/两HKCU未检出、无残留进程/v2/清理。根因只收窄为目标目录创建/写入或路径恢复问题，不把CWD当Pop值。停止继续重试原包；6e3做精确插件/匹配本程序写拦截日志只读辨别，并准备显式native目录创建+Win32错误码、失败非0退出的最小修复/诊断候选（仅构建不run新hash），f04独立审。具体新hash替换安装仍须用户批准，现不问无成品方案。
+
+2026-11-17 by codex：用户继续推进。基线2ea3b4d工作树干净、C盘约47GiB；T0102/E0260登记（T0101为其他项目ICS，不混用）。主Agent协调，f962唯一准备/实现者与918独立审查者继续Qoder DeepSeek-Flash/high、默认1M；原f655保持冻结。只用本轮新合成数据/profile，不读取原业务备份或复制P6-02真实数据；人工截图验收不因“继续”自动通过。
+
+- [x] 2026-11-17 by codex：新Root `_work/p6-03/validation-1794896389784-b2a1ba4a` 内仅合成profile。相同exe5aab…/ASAR8665…，workspace包normal spawn约0.75s以0x80000003退出无窗口；t97保留LocalPrograms手工程序副本约1.6s出现响应窗口、WM_CLOSE exit0，同profile重开再次正常exit0，合成1/1/1/1exporthash不变、P3_USER_DATA落点生效。无Playwright/debug/no-sandbox/disable-gpu，不修ACL/驱动，不写生产flags；只支持路径/会话条件判断，手工副本不是NSIS安装证据或人工双击验收。
+- [x] 2026-11-17 by codex：两个fixedcurrentuser安装候选已完成，v1 SHA5831a1ba…84d7d87/v2 SHA1241d2e2…cca4bd43，各121.8MB、NotSigned；source0.1.0未改。两次独立artifact/scope核对CLEAR，allowChangeDirfalse、perUser/noElevation/noShortcuts/noAutoRun；uniqueGUID8dbe8c79…固定新Programs目录与两HKCU项，profile固定Root/profiles/synthetic-installed（既有本轮合成1/1/1/1，canonical a8b，与独立186557示例分开不覆盖）。父仅修plan/doc guard并CEXCL备份，v3 planSHAe65dc1…e0b9f1：首次target/任一key存在即停，v2匹配本轮v1receipt/path/GUID/版本/ASAR/canonical才升级。用户在p6_03_install_upgrade_approval明确批准“安装v1并升级验证v2”，Root/install-authorization.json绑定精确包/目录/注册键/profile；已放行受限执行，仍不默认卸载/清理。
+- [ ] 获准后仅新验证安装与合成profile范围测试安装、退出重开、升级保留、备份恢复及合成DSH断开降级；不写日常库、不动原DSH会话配置/真实notes、不发provider请求。2026-11-17 by codex：实际a8b固定profile新before-install备份`recovery/before-install-fixed-profile-1794899766397-9977f215.sqlite`225280B/50142bef…9a5f86、quick/FK/canonical通过。v1尚未成功：先NSIS临时文件错误exit2；指定Root TEMP后部分attempt exit0但目标及键仍无，不能算成功；UI亦未成功。已停止所有installer/UI重试与v2，当前查无目标/两HKCU项/进程，profile仍a8b，failed receipts/logs/临时制品全部保留。后续一次原5831 clean retry精确native /S /currentuser /D、真实Root TEMP/TMP、mutex free、自然9.794s exit0，仍无有效安装；不再重试。插件/归档98文件、完整extract/copy、actual init/GetD、fresh mock目录创建均PASS；官方ZIP候选c79aa/827724仅构建未运行、未证对症，不能换包碰运气。17:06主Agent补完Root-only顺序探针（CHECK/卸载/注册均日志替代），复制及dummy卸载文件写入PASS，目标Programs仍未创建；exact Programs父ACL当前账户F且FILE_ADD_SUBDIRECTORY只读handle验证通过，未修ACL。f962/918/bb旧会话及新最小DF/high会话全部failedbeforefinished，暂无具体服务错误详情；唯一已登记子路由仍Qoder/DF，主暂补只读/隔离诊断并保存断点。不盲试、不换旧包/路径硬装、不卸载/清理，确定需新包时先build审查再具体替换授权。
+- [ ] 如实记录人工/生产/恢复验证范围，更新docs/发布与恢复.md、独立复核/台账与本轮唯一local提交，既有ERR11保留不扩修；全部失败/诊断制品留存，不清理旧产物。
 
 ## P6-02 独立目标导入与工程核验（T0100）
 
