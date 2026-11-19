@@ -8,6 +8,9 @@
 
 2026-11-19 by codex：用户明确“继续推进”，同T0102追加E0273 in_progress；当前基线50dae887，Git工作树恢复前干净，10:13只读核target/两HKCU/旧validation进程均无。使用fresh DF/high实现者fffe1fa2和独立只读f7a7f7a0，父仅协调/公共文档/审批/最终提交；先一次修清hook顺序、BOOL/183、exact key存在性、v2归属、SetOutPath真检查及日志，少量必要Root-only证明后freeze小源码审清，再构建两包，不重跑旧矩阵。所有旧/新setup实际执行继续暂停，新hash必须具体替换批准。旧自动目标resume被运行时拒绝（model cannot resume a paused goal; user must resume it），目前仍paused/disarmed；本轮依据直接请求推进，自动跨轮需用户目标面板恢复，不绕过控制。防睡眠新job bash-c47c25d6c8b8469b（AC-only/240min）已启动。此前终止记录及失败制品原样保留，恢复不代表安装或人工验收通过。
 
+- [x] 2026-11-19 by codex：fresh实现者完成resume-1小源码/测试冻结，独立f7审查MUSTFIX（报告`_work/p6-03/validation-1794896389784-b2a1ba4a/review/20261119-1795057818262-resume1-audit.md`）。确认旧“模板52必建目标”的前提不成立：本模板无InstallDir，空INSTDIR的52不建目标，/D在initMultiUser应用；完整生成script仍待包冻结绑定，不把最小harness当全生成证明。96条断言真实，但旧exe/日志混合不支持冻结源码asrun。候选未压包、未实际安装。
+- [ ] 2026-11-19 by codex：fresh resume-2合并修当前DB含WAL的只读canonical（初次bytes/后续业务分阶段）、真正postverified成功收据、marker前卸载器/app exe/两键实际检查、FileWrite立即IfErrors、每attempt唯一driver/exe/log与前后hash、真实v1/v2 config及生产不定义P6_TESTING的recipe。Source gate审清才压包，package gate再绑定实际stdin/defines/setup/ASAR/副作用；无需安装前先实机证明修复，也不拿marker/exit0当成功。现仍禁止所有setup系统执行，所有旧制品原样保留。
+
 以下为2026-11-17封存历史。
 
 **2026-11-17 用户明确终止本轮任务。T0102按未完成封存，不记done；自动目标已pause/disarm，两子Agent已停止，防睡眠守护已释放。只做记录/台账/Git收尾，不再安装、探针、构建、升级、卸载或清理。21:15:58只读核固定target/两HKCU均不存在，匹配本轮validation根的进程为空。问题、候选缺口、时间估计和最短恢复顺序见[暂停与问题清单](docs/P6-03暂停与问题清单.md)。原授权不触发自动续跑，须用户明确恢复；所有新hash未获替换安装批准。以下为历史按时点记录。**
