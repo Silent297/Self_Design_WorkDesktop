@@ -27,6 +27,9 @@
 - [x] 2026-11-19 by codex：获准final v1唯一一次真实run失败，PID41852/nonce d44bee1ade29b4768249745551495b34，04:47:15.257Z→04:47:16.099Z，installer exit24/successfalse/template-prewrite-detected；Nodewrapper exit0单独记录，NoKill/未超时。真实receipt SHA85f2b7b06267ca9bc4293461810f4a872066f8bc2ad6ef5b175592a5b6d2a3ff，已父复读。R3 runtime本次段明确OUTDIR/INSTDIR/target相等，但before/after target/key均absent，无app/uninstaller/ASAR/marker/success，未postverify/未launch/未v2/未retry/cleanup。无自定义CreateDirectory ret/err，不能归ACL/Win32故障或宣根因已修。证据v1-install-failure-1795064057412/SUMMARY.md/json+FREEZE.json已冻结。profile maina14/WAL0、backup501未变；after canonical未重算，不冒称afterA8。
 - [ ] 实际执行全部停止，工程仅Root诊断继续：fffe用真实模板/defines及Root无空格shortpath/D前置harness核守卫，f7只读核OUTDIR比较是否能证明实际写入与旧order-b含空格argv可比性。旧b8/8e包/授权/日志不改，不自动retry；新字节须新hash具体批准。正常launch-rev2已fresh修4项、Root mock46/0，尚待窄审且没有App可启动，不得因已有助手继续v2。
 
+- [x] 2026-11-19 by codex：R5 guard25/0+config14/0独审clear；已授权build，R5两包最终门亦clear（review/20261119-1795064556385-r5-package.md）。新pair仅v1 `005c72c19daa59cd2a92a6263abab750dafbec7da2e58c9b3da90a8c3f4f27a3`/121791736B，v2 `b054fda38eedfac828945c33f4acdf2406cbe4451e0c3afe1e12e75666da2352`/121791968B，NotSigned；actualinclude4cf/7fd、config688f/192b、同次uninstaller/CEXCL+4makensis exit0均核，ASAR239de/b79与Brev2、LR2保持已clear。旧header只doc勘误，不作路径已写证明。父重新hash并冻结R5计划5496b125…，13:08target/两keys仍无。旧R4包/失败/批准保留，不覆盖新hash。
+- [ ] 仅等用户对005c/b054两完整新hash的具体批准；批准后父写各包specific新批准，受控新v1真实NativeCreateDirectory ret/err与postverify/已核LR2正常重开先过，才本轮v2独立postcheck/合成恢复。没有新批准不run任何installer/App/v2。当前机器可核计划及简明方案见[候选安装替换方案](docs/P6-03候选安装替换方案.md)最新R5段；R4段为历史。
+
 以下为2026-11-17封存历史。
 
 **2026-11-17 用户明确终止本轮任务。T0102按未完成封存，不记done；自动目标已pause/disarm，两子Agent已停止，防睡眠守护已释放。只做记录/台账/Git收尾，不再安装、探针、构建、升级、卸载或清理。21:15:58只读核固定target/两HKCU均不存在，匹配本轮validation根的进程为空。问题、候选缺口、时间估计和最短恢复顺序见[暂停与问题清单](docs/P6-03暂停与问题清单.md)。原授权不触发自动续跑，须用户明确恢复；所有新hash未获替换安装批准。以下为历史按时点记录。**

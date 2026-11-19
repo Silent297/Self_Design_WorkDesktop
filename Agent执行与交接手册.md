@@ -1,6 +1,8 @@
 # Agent 执行与交接手册
 
-> 2026-11-19 获准v1真实失败最新断点：唯一一次final b8a6包run的nativePID41852/nonce d44bee1ade29b4768249745551495b34，installer exit24/template-prewrite-detected，wrapper0不作成功。R3实际日志明确OUTDIR/INSTDIR/target相等，before/after目标/两键absent，无payload/marker/success，无自定义CreateDirectory ret/err；原Win32目录根因仍未知。证据Root/v1-install-failure-1795064057412，真实receipt85f2b7b0…。未postverify/未App/未v2/未retry/cleanup。fffe仅做Root真实模板+D无空格短路径的忠实前置诊断，f7只读复核变量相等不能证明实际写入及order-b引号前提；不能把推测当根因。旧包/授权/证据保留，新包字节需新hash具体批准。launch-rev2 mock46/0待review，不得执行App或继续升级。
+> 2026-11-19 R5新包待批准最新断点：guard-r5-1795064303两源码仅修OUTDIR→24误判为诊断，guard25/config14及新最终包门均独审clear，Brev2/LR2沿已clear。当前pair只有005c72c19daa59cd…/b054fda38eedfac8…（完整在方案），包manifest dee1fb76…；父机器计划5496b125…，13:08target/两HKCU均无。新hash待用户具体批准，旧R4 b8/8e已获批但v1一次失败，绝不能拿旧批准自动run新包。批准后父CEXCL写新各包记录→新v1真实建目录ret/err和V1postverify→LR2正常exit0重开→本轮成功归属全匹配才v2独立postcheck→新合成恢复/断开。源码旧注释已另勘误，不作未写目录证明；NoKill/无真实provider/无清理/不访问真实源。详见[具体替换方案](docs/P6-03候选安装替换方案.md)最新R5段。
+
+> 2026-11-19 获准v1真实失败历史断点：唯一一次final b8a6包run的nativePID41852/nonce d44bee1ade29b4768249745551495b34，installer exit24/template-prewrite-detected，wrapper0不作成功。R3实际日志明确OUTDIR/INSTDIR/target相等，before/after目标/两键absent，无payload/marker/success，无自定义CreateDirectory ret/err；原Win32目录根因仍未知。证据Root/v1-install-failure-1795064057412，真实receipt85f2b7b0…。未postverify/未App/未v2/未retry/cleanup。fffe仅做Root真实模板+D无空格短路径的忠实前置诊断，f7只读复核变量相等不能证明实际写入及order-b引号前提；不能把推测当根因。旧包/授权/证据保留，新包字节需新hash具体批准。launch-rev2 mock46/0待review，不得执行App或继续升级。
 
 > 2026-11-19 已获批准/实际v1历史阶段：用户已通过askquestion p6_03_final_pair_20261119批准final b8a6247f…/8e66ec2e…。父CEXCL写授权位于Root/execution/user-approved-finalpair-1795063501206/（v1/v2各一文件，旧批准不改），T0102/E0278in_progress。新独立执行者7aeca28f仅run一次真实v1+postverify；fffe仅修正常launch助手4项，不得重复installer；f7维持独立review。v1+助手clear后正常exit0重开全部过，才另下派v2。尚无真实安装结果声明；原根因未宣修复；所有旧制品/日志保留，NoKill/无真实provider/无debug/P3合成隔离。下方待批描述为前一时点历史。
 
