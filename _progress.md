@@ -24,6 +24,9 @@
 
 - [x] 2026-11-19 by codex：用户askquestion `p6_03_final_pair_20261119`明确批准两完整finalhash安装/升级。父CEXCL落盘各包批准与authorization（user-approved-finalpair-1795063501206），复读hash确认；批准写成功后的ledger相对cwd错误已仅补登记，不重复生成批准。T0102/E0278已in_progress；独立DF/high执行者7aeca28f仅一次真实v1+postverify，fffe只修正常launch助手环境allowlist/唯一空DSH_HOME/第一轮失败即停/严格窗口关闭成功4项，不允许任何重复installer或提前v2。原UI周视图/双击人工验收另待，当前无安装结果声明。
 
+- [x] 2026-11-19 by codex：获准final v1唯一一次真实run失败，PID41852/nonce d44bee1ade29b4768249745551495b34，04:47:15.257Z→04:47:16.099Z，installer exit24/successfalse/template-prewrite-detected；Nodewrapper exit0单独记录，NoKill/未超时。真实receipt SHA85f2b7b06267ca9bc4293461810f4a872066f8bc2ad6ef5b175592a5b6d2a3ff，已父复读。R3 runtime本次段明确OUTDIR/INSTDIR/target相等，但before/after target/key均absent，无app/uninstaller/ASAR/marker/success，未postverify/未launch/未v2/未retry/cleanup。无自定义CreateDirectory ret/err，不能归ACL/Win32故障或宣根因已修。证据v1-install-failure-1795064057412/SUMMARY.md/json+FREEZE.json已冻结。profile maina14/WAL0、backup501未变；after canonical未重算，不冒称afterA8。
+- [ ] 实际执行全部停止，工程仅Root诊断继续：fffe用真实模板/defines及Root无空格shortpath/D前置harness核守卫，f7只读核OUTDIR比较是否能证明实际写入与旧order-b含空格argv可比性。旧b8/8e包/授权/日志不改，不自动retry；新字节须新hash具体批准。正常launch-rev2已fresh修4项、Root mock46/0，尚待窄审且没有App可启动，不得因已有助手继续v2。
+
 以下为2026-11-17封存历史。
 
 **2026-11-17 用户明确终止本轮任务。T0102按未完成封存，不记done；自动目标已pause/disarm，两子Agent已停止，防睡眠守护已释放。只做记录/台账/Git收尾，不再安装、探针、构建、升级、卸载或清理。21:15:58只读核固定target/两HKCU均不存在，匹配本轮validation根的进程为空。问题、候选缺口、时间估计和最短恢复顺序见[暂停与问题清单](docs/P6-03暂停与问题清单.md)。原授权不触发自动续跑，须用户明确恢复；所有新hash未获替换安装批准。以下为历史按时点记录。**

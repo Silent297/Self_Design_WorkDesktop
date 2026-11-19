@@ -1,6 +1,8 @@
 # Agent 执行与交接手册
 
-> 2026-11-19 已获批准/实际v1阶段：用户已通过askquestion p6_03_final_pair_20261119批准final b8a6247f…/8e66ec2e…。父CEXCL写授权位于Root/execution/user-approved-finalpair-1795063501206/（v1/v2各一文件，旧批准不改），T0102/E0278in_progress。新独立执行者7aeca28f仅run一次真实v1+postverify；fffe仅修正常launch助手4项，不得重复installer；f7维持独立review。v1+助手clear后正常exit0重开全部过，才另下派v2。尚无真实安装结果声明；原根因未宣修复；所有旧制品/日志保留，NoKill/无真实provider/无debug/P3合成隔离。下方待批描述为前一时点历史。
+> 2026-11-19 获准v1真实失败最新断点：唯一一次final b8a6包run的nativePID41852/nonce d44bee1ade29b4768249745551495b34，installer exit24/template-prewrite-detected，wrapper0不作成功。R3实际日志明确OUTDIR/INSTDIR/target相等，before/after目标/两键absent，无payload/marker/success，无自定义CreateDirectory ret/err；原Win32目录根因仍未知。证据Root/v1-install-failure-1795064057412，真实receipt85f2b7b0…。未postverify/未App/未v2/未retry/cleanup。fffe仅做Root真实模板+D无空格短路径的忠实前置诊断，f7只读复核变量相等不能证明实际写入及order-b引号前提；不能把推测当根因。旧包/授权/证据保留，新包字节需新hash具体批准。launch-rev2 mock46/0待review，不得执行App或继续升级。
+
+> 2026-11-19 已获批准/实际v1历史阶段：用户已通过askquestion p6_03_final_pair_20261119批准final b8a6247f…/8e66ec2e…。父CEXCL写授权位于Root/execution/user-approved-finalpair-1795063501206/（v1/v2各一文件，旧批准不改），T0102/E0278in_progress。新独立执行者7aeca28f仅run一次真实v1+postverify；fffe仅修正常launch助手4项，不得重复installer；f7维持独立review。v1+助手clear后正常exit0重开全部过，才另下派v2。尚无真实安装结果声明；原根因未宣修复；所有旧制品/日志保留，NoKill/无真实provider/无debug/P3合成隔离。下方待批描述为前一时点历史。
 
 > 2026-11-19 最终候选待批历史断点：A/B rev2/final package三门已独立clear，最终pair仅b8a6247f…/8e66ec2e…（源/包/卸载器同次编译证据齐），当前合成档案与actual backup canonicalA8及schema4/quick/FK均复验通过，未实际安装、未生成真实批准文件。父已准备[具体替换方案](docs/P6-03候选安装替换方案.md)并将问用户一次准确双hash批准；旧原批准不能用于新包。批准后受控v1/postverify→无flag正常退出重开→v2→独立只读V2postcheck（冻结postverify仅V1，不能误用）→合成恢复/断开，保留v2，不清理旧制品或访问真实源。人工验收另待；原安装目录写入根因尚未实机闭环。
 
