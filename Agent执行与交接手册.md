@@ -1,6 +1,8 @@
 # Agent 执行与交接手册
 
-> 2026-11-19 最终候选待批断点：A/B rev2/final package三门已独立clear，最终pair仅b8a6247f…/8e66ec2e…（源/包/卸载器同次编译证据齐），当前合成档案与actual backup canonicalA8及schema4/quick/FK均复验通过，未实际安装、未生成真实批准文件。父已准备[具体替换方案](docs/P6-03候选安装替换方案.md)并将问用户一次准确双hash批准；旧原批准不能用于新包。批准后受控v1/postverify→无flag正常退出重开→v2→独立只读V2postcheck（冻结postverify仅V1，不能误用）→合成恢复/断开，保留v2，不清理旧制品或访问真实源。人工验收另待；原安装目录写入根因尚未实机闭环。
+> 2026-11-19 已获批准/实际v1阶段：用户已通过askquestion p6_03_final_pair_20261119批准final b8a6247f…/8e66ec2e…。父CEXCL写授权位于Root/execution/user-approved-finalpair-1795063501206/（v1/v2各一文件，旧批准不改），T0102/E0278in_progress。新独立执行者7aeca28f仅run一次真实v1+postverify；fffe仅修正常launch助手4项，不得重复installer；f7维持独立review。v1+助手clear后正常exit0重开全部过，才另下派v2。尚无真实安装结果声明；原根因未宣修复；所有旧制品/日志保留，NoKill/无真实provider/无debug/P3合成隔离。下方待批描述为前一时点历史。
+
+> 2026-11-19 最终候选待批历史断点：A/B rev2/final package三门已独立clear，最终pair仅b8a6247f…/8e66ec2e…（源/包/卸载器同次编译证据齐），当前合成档案与actual backup canonicalA8及schema4/quick/FK均复验通过，未实际安装、未生成真实批准文件。父已准备[具体替换方案](docs/P6-03候选安装替换方案.md)并将问用户一次准确双hash批准；旧原批准不能用于新包。批准后受控v1/postverify→无flag正常退出重开→v2→独立只读V2postcheck（冻结postverify仅V1，不能误用）→合成恢复/断开，保留v2，不清理旧制品或访问真实源。人工验收另待；原安装目录写入根因尚未实机闭环。
 
 > 2026-11-19 历史恢复断点：用户明确“继续推进”，T0102/E0273已重新in_progress，基线50dae887/恢复前工作树干净，精确target/两HKCU/旧validation进程均无。fresh DF/high实现者fffe1fa2和只读审查f7a7f7a0先收敛小源码与必要证明，再构建最终两包；父管理权限/公共文档/单次localcommit。所有setup实际执行仍暂停，新hash需具体替换批准；不重复旧探针/旧包，不动真实数据或DSH，不清理旧制品。旧自动目标恢复被运行时拒绝仍paused，当前按直接请求继续；AC-only防睡眠守护已启。下方为封存历史，恢复不表示安装或P6通过。
 

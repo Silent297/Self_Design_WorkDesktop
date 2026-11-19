@@ -22,6 +22,8 @@
 - [x] 2026-11-19 by codex：最终A/B rev2/package三门均由f7独立clear，final卸载器输入在同次makensis消费前CEXCL留存并与新setup同源，4条编译退出全0。唯一待批准pair为v1 `b8a6247fc2213b2f8ea2643848f2b9700fedeeb7325624105dfa14dcb2242303`/121791647B与v2 `8e66ec2e175c87e1d544d282abb8209b13feb1c2a752295a21075f5a34f337fa`/121791897B（均NotSigned），旧v1f/v2f保留nonfinal。baseline-recheck-1795062633只在副本核profile/actualbackup canonicalA8、schema4/quickok/FK0，源前后不变，WAL存在0B不清理。父已冻结具体替换计划SHAfb0b531b…，方案见[候选安装替换方案](docs/P6-03候选安装替换方案.md)；尚无用户新hash批准/尚无实际安装。
 - [ ] 批准后仅在固定Programs验证目录+两HKCU+合成profile按方案执行：v1真实run/postverify→Agent无flag正常启动/退出重开→本轮v1成功归属全匹配才v2→v2独立只读postcheck（绝不误调仅适用v1的postverify）→新合成目标恢复/DSH断开。父CEXCL写每包批准记录，子Agent不猜批准；失败保留停止、无默认清理/重试，验证结束留v2。人工验收仍待。
 
+- [x] 2026-11-19 by codex：用户askquestion `p6_03_final_pair_20261119`明确批准两完整finalhash安装/升级。父CEXCL落盘各包批准与authorization（user-approved-finalpair-1795063501206），复读hash确认；批准写成功后的ledger相对cwd错误已仅补登记，不重复生成批准。T0102/E0278已in_progress；独立DF/high执行者7aeca28f仅一次真实v1+postverify，fffe只修正常launch助手环境allowlist/唯一空DSH_HOME/第一轮失败即停/严格窗口关闭成功4项，不允许任何重复installer或提前v2。原UI周视图/双击人工验收另待，当前无安装结果声明。
+
 以下为2026-11-17封存历史。
 
 **2026-11-17 用户明确终止本轮任务。T0102按未完成封存，不记done；自动目标已pause/disarm，两子Agent已停止，防睡眠守护已释放。只做记录/台账/Git收尾，不再安装、探针、构建、升级、卸载或清理。21:15:58只读核固定target/两HKCU均不存在，匹配本轮validation根的进程为空。问题、候选缺口、时间估计和最短恢复顺序见[暂停与问题清单](docs/P6-03暂停与问题清单.md)。原授权不触发自动续跑，须用户明确恢复；所有新hash未获替换安装批准。以下为历史按时点记录。**
