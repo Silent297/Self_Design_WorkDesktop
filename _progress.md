@@ -14,6 +14,11 @@
 - [x] 2026-11-19 by codex：resume-2已冻结并由f7窄审（`review/20261119-1795059465655-resume2-audit.md`，均在本Root）。23/23源配置hash、guard124/0及canonical11/0核过；current DB/WAL、内置卸载器/app/keys与主体FileWrite、API/BOOL/183及唯一测试记录已clear，不再要求重改。source gate仍MUSTFIX：config project/electronDist路径错；真实日志a模式未seek末尾；PowerShell进程路径双分隔符漏报；postverify依CLI退出码/无真实run与manifest批准绑定；v2 expected v1/hash仍可选；少量写错误/metadata缺口。生产追加问题已另Root-only确认（a需FileSeek0END）。
 - [ ] 2026-11-19 by codex：fresh R3仅合并上述有限M1–M6及受控run→postverify合同，新增既有日志保留、活owned进程正例、缺/错approval-run-manifest与v2 expected等最少负例；R1/R2冻结树不改。source clear才构建两包，实际生成script/defines/ASAR与setup新hash留package gate，用户具体批准前不执行。原5831目录创建/写入根因仍待新候选获准实测返回码，不宣修复/安装通过。
 
+- [x] 2026-11-19 by codex：R4-A包体源门已由f7独立clear，父重新计算源文件字节确认v1 `9f62256c…`/21237B、v2 `a8f86b32…`/22143B，A manifest `15e0cde9…`；早期`8d0d…/8201…`通知过时，不作当前构建/执行依据。两处末次write的IfErrors、头注释、build-only recipe已核，加载config.include指向R4新源。父已明确授权仅构建两包（publish never、不运行setup），执行器B最终源`68f2935d…`/manifest`62fb69c8…`并行窄审；B/实际包gate及用户具体新hash批准未过前仍不得安装。
+- [ ] 2026-11-19 by codex：完成两包实际stdin/defines（生产未定义P6_TESTING）/ASAR239de-b79d/payload卸载器/NotSigned/新sha冻结；B须核NoKill、真实run与当前有效success关联、保历史不删除。之后父给具体双hash替换方案审批。R3冻源/旧asrun字节未变，但execution中新增两个Root合成canonical缓存目录已披露并保留，不清理、不再询问处置。
+
+- [x] 2026-11-19 by codex：B独立窄审确认NoKill、真实run/nonce、owned0→canonical→owned0、当前success索引失效与v2关联、19条真实断言通过。剩余仅2处：自然exit非超时时activePid应null/at=endedAt；postverify须在缺/坏run检查前先失效current-success。已让作者fresh B小修+2项断言，与已授权两包构建并行，不重A或旧矩阵；报告`review/20261119-1795061006384-r4b.md`。B此刻尚未clear，实际安装继续禁止。
+
 以下为2026-11-17封存历史。
 
 **2026-11-17 用户明确终止本轮任务。T0102按未完成封存，不记done；自动目标已pause/disarm，两子Agent已停止，防睡眠守护已释放。只做记录/台账/Git收尾，不再安装、探针、构建、升级、卸载或清理。21:15:58只读核固定target/两HKCU均不存在，匹配本轮validation根的进程为空。问题、候选缺口、时间估计和最短恢复顺序见[暂停与问题清单](docs/P6-03暂停与问题清单.md)。原授权不触发自动续跑，须用户明确恢复；所有新hash未获替换安装批准。以下为历史按时点记录。**
