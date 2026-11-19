@@ -11,6 +11,9 @@
 - [x] 2026-11-19 by codex：fresh实现者完成resume-1小源码/测试冻结，独立f7审查MUSTFIX（报告`_work/p6-03/validation-1794896389784-b2a1ba4a/review/20261119-1795057818262-resume1-audit.md`）。确认旧“模板52必建目标”的前提不成立：本模板无InstallDir，空INSTDIR的52不建目标，/D在initMultiUser应用；完整生成script仍待包冻结绑定，不把最小harness当全生成证明。96条断言真实，但旧exe/日志混合不支持冻结源码asrun。候选未压包、未实际安装。
 - [ ] 2026-11-19 by codex：fresh resume-2合并修当前DB含WAL的只读canonical（初次bytes/后续业务分阶段）、真正postverified成功收据、marker前卸载器/app exe/两键实际检查、FileWrite立即IfErrors、每attempt唯一driver/exe/log与前后hash、真实v1/v2 config及生产不定义P6_TESTING的recipe。Source gate审清才压包，package gate再绑定实际stdin/defines/setup/ASAR/副作用；无需安装前先实机证明修复，也不拿marker/exit0当成功。现仍禁止所有setup系统执行，所有旧制品原样保留。
 
+- [x] 2026-11-19 by codex：resume-2已冻结并由f7窄审（`review/20261119-1795059465655-resume2-audit.md`，均在本Root）。23/23源配置hash、guard124/0及canonical11/0核过；current DB/WAL、内置卸载器/app/keys与主体FileWrite、API/BOOL/183及唯一测试记录已clear，不再要求重改。source gate仍MUSTFIX：config project/electronDist路径错；真实日志a模式未seek末尾；PowerShell进程路径双分隔符漏报；postverify依CLI退出码/无真实run与manifest批准绑定；v2 expected v1/hash仍可选；少量写错误/metadata缺口。生产追加问题已另Root-only确认（a需FileSeek0END）。
+- [ ] 2026-11-19 by codex：fresh R3仅合并上述有限M1–M6及受控run→postverify合同，新增既有日志保留、活owned进程正例、缺/错approval-run-manifest与v2 expected等最少负例；R1/R2冻结树不改。source clear才构建两包，实际生成script/defines/ASAR与setup新hash留package gate，用户具体批准前不执行。原5831目录创建/写入根因仍待新候选获准实测返回码，不宣修复/安装通过。
+
 以下为2026-11-17封存历史。
 
 **2026-11-17 用户明确终止本轮任务。T0102按未完成封存，不记done；自动目标已pause/disarm，两子Agent已停止，防睡眠守护已释放。只做记录/台账/Git收尾，不再安装、探针、构建、升级、卸载或清理。21:15:58只读核固定target/两HKCU均不存在，匹配本轮validation根的进程为空。问题、候选缺口、时间估计和最短恢复顺序见[暂停与问题清单](docs/P6-03暂停与问题清单.md)。原授权不触发自动续跑，须用户明确恢复；所有新hash未获替换安装批准。以下为历史按时点记录。**
