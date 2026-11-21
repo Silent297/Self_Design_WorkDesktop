@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string[]]$FilePath)
+param([Parameter(Mandatory=$true)][string[]]$FilePath,[string]$TemporaryDirectory)
 # Read-only Windows release check. A Low-labelled executable starts as Low even
 # from a Medium shell; DACL FullControl cannot override MIC no-write-up.
 $ErrorActionPreference='Stop'
@@ -23,6 +23,19 @@ foreach($f in $FilePath){
   switch($sid){'UN'{$rid=0};'LW'{$rid=4096};'ME'{$rid=8192};'HI'{$rid=12288};'SI'{$rid=16384};default{if($sid -match '^S-1-16-(\d+)$'){$rid=[int]$Matches[1]}else{throw 'Unrecognised integrity SID'}}}
  }
  $items += [ordered]@{path=$item.FullName;bytes=$item.Length;sha256=(Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant();mandatoryLabel=$sddl;integrityRid=$rid;normalUserLaunchReady=($rid -ge 8192);reason=$(if($rid -lt 8192){'LOW_EXECUTABLE: Windows may start it below Medium, blocking writes to normal per-user install directories.'}else{'Integrity label permits a normal Medium launch; this does not establish installation success.'})}
+}
+# Upgrade templates may copy and execute an old uninstaller under TEMP.
+# Checking only the main setup executable misses inherited Low helper images.
+if($TemporaryDirectory){
+ $dir=Get-Item -LiteralPath $TemporaryDirectory -Force
+ if(!$dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Expected an ordinary temporary directory'}
+ $sddl=[P6ReleaseLabel]::Read($dir.FullName)
+ $rid=8192
+ if($sddl -match '\(ML;[^)]*;;;([^;)]+)\)'){
+  $sid=$Matches[1]
+  switch($sid){'UN'{$rid=0};'LW'{$rid=4096};'ME'{$rid=8192};'HI'{$rid=12288};'SI'{$rid=16384};default{if($sid -match '^S-1-16-(\d+)$'){$rid=[int]$Matches[1]}else{throw 'Unrecognised temporary directory integrity SID'}}}
+ }
+ $items += [ordered]@{kind='temporary-directory';path=$dir.FullName;mandatoryLabel=$sddl;integrityRid=$rid;normalUserLaunchReady=($rid -ge 8192);reason=$(if($rid -lt 8192){'LOW_TEMP_DIRECTORY: copied upgrade helper executables may inherit Low and lose access to the installation.'}else{'Temporary directory labels permit normal Medium helper launches.'})}
 }
 $ok=@($items|Where-Object{!$_.normalUserLaunchReady}).Count -eq 0
 [ordered]@{schema='p6-release-integrity-check-v1';readOnly=$true;ok=$ok;items=$items}|ConvertTo-Json -Depth 5

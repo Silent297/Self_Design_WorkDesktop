@@ -1,14 +1,28 @@
 # Self_Design_WorkDesktop 方案讨论进度
 
-> 项目：Self_Design_WorkDesktop | 更新：2026-11-17 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）
+> 项目：Self_Design_WorkDesktop | 更新：2026-11-21 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）
 
 ## 目标
 
 ## P6-03 正常启动、发布与恢复验证（T0102）
 
+**2026-11-21最终工程结果 by codex：合成范围PASS；主Agent亲自完成，无子Agent。当前已装validation.2，最终31项核对通过、无应用/安装器/合成Host残留。** 详细结果与隔离启动入口见[验证结果](docs/P6-03验证结果.md)。
+
+- [x] 2026-11-21 by codex：定位并复现Windows MIC根因；用户精确批准3新产物副本Low→Medium，保原件/字节/owner/group/DACL，未改任何目录权限/全局策略。
+- [x] 2026-11-21 by codex：原005c字节v1真实安装exit0、V1postverify通过；普通真实窗口两轮响应/WM_CLOSE/自然exit0/同合成profile重开通过，无debug/no-sandbox/disable-gpu。
+- [x] 2026-11-21 by codex：v2首次RootLowTMP复制旧卸载器变Low→exit2，v1保留；同Shell只复制证实，用户精确批准normalTemp专用目录后，同b054包升级自然exit0，独立V2检查16项、版本.2/文件/两键/canonical通过。
+- [x] 2026-11-21 by codex：v2两轮普通启动/关闭/重开通过；31项最终核对含当前App f9d/ASAR b79/卸载器f6b、schema4/counts各1/含当前WAL状态canonicalA8一致。旧V1 current-success原样备份并失效，当前V2以实际run/最终快照为准。
+- [x] 2026-11-21 by codex：与已装代码字节绑定的API备份、新目标恢复、安装前实际备份新目标恢复全过，原合成档案/备份未被恢复逻辑改写；synthetic ownedHost协议断开/重连与相同身份通过，真实provider0。
+- [x] 2026-11-21 by codex：普通已装v2原生UI连接合成模型→connected→主动断开→disconnected，发送禁用/业务工具未授权，本地Synthetic Todo A与日程仍正常；owned HWND截图保留、正常关闭自然exit0。新增只读发布检查同时拦Low主包与LowTMP，正反例15/0；隔离启动入口已准备并语法检查。
+- [ ] 人工日常试用/P6-02周12/13截图/A04与P6-04仍另待；不以本次合成工程通过代替真实数据迁移、真实provider或原外部DSH会话验收。
+
+以下为本轮各时点历史，旧“未应用/待批/失败”不覆盖上述最终结果；不得照旧记录再运行安装器。
+
 2026-11-21最新断点 by codex（主Agent直接处理，不调用子Agent）：已恢复E0299，基线ba694da/Git clean。亲自纠正旧AccessCheck缺2参数的错误，正确权限查询证明当前Medium普通进程可向Programs新增子目录、Root允许/System32拒绝；原两个R5 exe与工作区继承Low标签。Root纯只读NSIS实跑PID44120/RID4096，Programs OPEN_EXISTING对应权限句柄-1/err5、Root句柄成功，复现MIC no-write-up链路；Microsoft规则亦一致。不改任何标签/ACL/策略、不重跑installer。已有3个新私有产物副本（2原R5字节相同+1纯探针），修复清单15db85d3…仅拟将3副本mandatory label设Medium、保字节/owner/group/DACL/原件/所有目录。标签修正脚本默认只预览、真实批准门12断言通过，新增只读发布标签检查8断言通过；尚未应用。需具体批准标签修正+一次受控R5重验，先Medium纯探针访问过才v1安装/normal重开，全部前提过才v2。详见[低完整性标签证据与修复方案](docs/P6-03低完整性标签根因与修复.md)。持久goal已改direct，resume API仍拒model，本轮依据用户直接请求推进；不绕过面板，不复启子Agent。
 
-以下2026-11-19各条为按时点历史，当前状态以上段为准。
+2026-11-21执行更新 by codex：用户已批准3副本label，已精确应用并核原件/字节/owner/group/DACL不变；纯探针PID44488/RID8192/Programs句柄成功。R5 v1真实安装PID7248/noncee0fa5a0267e59f600779e12db4945163自然exit0，V1postverify全过；LR2两轮真实窗口响应/WM_CLOSE/exit0重开全过（43296/22716）。v2本次PID4172/nonce39d79d66a6c925cadfd9ced6d5b9a826 exit2失败停止，v1 App/卸载器/ASAR/marker/success前后hash一致、登记仍.1、currentcanonicalA8、无验证进程。已核B强制LowRootTMP，NSIS模板复制旧卸载器到plugins再run；同Shell只复制证据4fb5…原无Low/副本Low，正常WindowsTemp为Medium。准备3行派生执行器d015f1de…仅指回原B收据+换normalTemp+exclusive mkdir，预检同轮v1/keys/canonical全过且新Temp仍不存在。精确追加范围e7a07a60…待用户具体批准一次同b054 v2重验；未改目录DACL/标签、不重打包、不自动retry/卸载。此前“标签尚未应用”是准备时历史。
+
+以下2026-11-19各条为按时点历史，当前状态以上两段最新更新为准。
 
 2026-11-19 by codex：用户明确“继续推进”，同T0102追加E0273 in_progress；当前基线50dae887，Git工作树恢复前干净，10:13只读核target/两HKCU/旧validation进程均无。使用fresh DF/high实现者fffe1fa2和独立只读f7a7f7a0，父仅协调/公共文档/审批/最终提交；先一次修清hook顺序、BOOL/183、exact key存在性、v2归属、SetOutPath真检查及日志，少量必要Root-only证明后freeze小源码审清，再构建两包，不重跑旧矩阵。所有旧/新setup实际执行继续暂停，新hash必须具体替换批准。旧自动目标resume被运行时拒绝（model cannot resume a paused goal; user must resume it），目前仍paused/disarmed；本轮依据直接请求推进，自动跨轮需用户目标面板恢复，不绕过控制。防睡眠新job bash-c47c25d6c8b8469b（AC-only/240min）已启动。此前终止记录及失败制品原样保留，恢复不代表安装或人工验收通过。
 

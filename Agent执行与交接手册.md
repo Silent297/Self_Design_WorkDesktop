@@ -1,5 +1,9 @@
 # Agent 执行与交接手册
 
+> 2026-11-21最终：**P6-03合成工程验证PASS，主Agent亲自完成、无子Agent。** 当前validation.2已安装：v1实际0/V1postverify/正常两轮重开，v2在具体获准normalTemp专用目录后同原b054实际0/独立16项postcheck/正常两轮重开，当前canonicalA8/counts各1保持。应用API新目标备份恢复与安装前备份恢复、synthetic Host断开重连均过；另在普通已装v2原生UI实测connected→disconnected、发送禁用、业务未授权、日程及Synthetic Todo A仍显示，正常WM_CLOSE自然0。31项最终核对通过、无应用/安装器/Host残留。3产物label改动和新增唯一normalTemp目录均有真实精确批准；原件/目录DACL/策略/DSH/真实数据未动。旧V1 current-success备份后失效，不能作当前v1。结果、限制与隔离入口见[最终报告](docs/P6-03验证结果.md)。人工P6-02/A04/P6-04等另待，不再按下方历史待批/失败记录重跑。后续仍禁止调用子Agent，除非用户新指令更改。
+
+> 2026-11-21执行最新：主直接，无子Agent。3副本标签已获准修正且原件/字节/DACL不变，Medium探针通过；v1真实安装与V1postverify+LR2两轮正常重开均PASS。v2首次升级exit2，v1所有关键文件前后hash、版本.1、canonicalA8保留，无运行进程；不自动retry。根因链另涉及B强制LowRoot临时目录、模板CopyFiles生成Low旧卸载器；Shell仅复制已复现，不冒充历史childtoken。准备normalTemp专用新目录P6Validation-upgrade-20261121-049976d6，3行派生执行器d015f1de…/精确scopee7a07a60…，其只预检通过且目录未创建。等具体追加临时目录+一次v2重验批准后才运行，不用旧批准追加尝试；无目录权限/策略更改、不重打包/清理。详见[当前修复与升级方案](docs/P6-03低完整性标签根因与修复.md)。下方均旧时点。
+
 > 2026-11-21最新：用户明确主Agent亲自解决、禁止子Agent；不得恢复任何旧子会话。基线ba694da，E0299恢复。已直接复现产物Low完整性标签→NSIS Low进程(RID4096)→Programs权限句柄err5，正确当前Medium AccessCheck允许、System32负例拒；旧AccessCheck漏2参数已弃。原R5 005c/b054字节未动，实装仍未成功。准备3个新私有副本（2原包+1只读探针），精确修复清单15db85d3…；只拟将这3副本label设Medium，owner/group/DACL、原件与任何目录不改，需真实具体批准后才做；默认preview/缺批准必拒已测，未应用。先Med纯探针确认RID8192+Programs句柄成功才受控重验同R5 v1，postverify和LR2正常exit0重开全过才v2；不默认重试/cleanup/真实数据/provider/系统权限修复。详见[证据与有限修复](docs/P6-03低完整性标签根因与修复.md)。旧历史不可当当前状态。
 
 > 2026-11-19 收尾断点：R5 v1仍未安装成功，NativeCreateDirectoryW ret0/err5具体机制未知。只读OS诊断子任务在完成前被中止；新防睡眠job bash-7a95ccc0106943dc由用户取消并已收集killed/exit1，不自动重启/替代。Root/diag-r5-access-1795068019留有REPORT/evidence，报告记录caller SID DACL FullControl/CFA0/事件无命中，但原installer token未知、AccessCheck自检失败，未独立完整核清，不作确定归因或提权依据。所有安装/App/v2/重试/清理停止，未改ACL/系统策略/真实数据，旧包/批准/失败证据全保留；工程未done。从本断点和真实失败日志接续，不从旧READY/批准自动运行。
