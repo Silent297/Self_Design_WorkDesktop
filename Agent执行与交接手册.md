@@ -1,5 +1,7 @@
 # Agent 执行与交接手册
 
+> 2026-11-21最新：用户明确主Agent亲自解决、禁止子Agent；不得恢复任何旧子会话。基线ba694da，E0299恢复。已直接复现产物Low完整性标签→NSIS Low进程(RID4096)→Programs权限句柄err5，正确当前Medium AccessCheck允许、System32负例拒；旧AccessCheck漏2参数已弃。原R5 005c/b054字节未动，实装仍未成功。准备3个新私有副本（2原包+1只读探针），精确修复清单15db85d3…；只拟将这3副本label设Medium，owner/group/DACL、原件与任何目录不改，需真实具体批准后才做；默认preview/缺批准必拒已测，未应用。先Med纯探针确认RID8192+Programs句柄成功才受控重验同R5 v1，postverify和LR2正常exit0重开全过才v2；不默认重试/cleanup/真实数据/provider/系统权限修复。详见[证据与有限修复](docs/P6-03低完整性标签根因与修复.md)。旧历史不可当当前状态。
+
 > 2026-11-19 收尾断点：R5 v1仍未安装成功，NativeCreateDirectoryW ret0/err5具体机制未知。只读OS诊断子任务在完成前被中止；新防睡眠job bash-7a95ccc0106943dc由用户取消并已收集killed/exit1，不自动重启/替代。Root/diag-r5-access-1795068019留有REPORT/evidence，报告记录caller SID DACL FullControl/CFA0/事件无命中，但原installer token未知、AccessCheck自检失败，未独立完整核清，不作确定归因或提权依据。所有安装/App/v2/重试/清理停止，未改ACL/系统策略/真实数据，旧包/批准/失败证据全保留；工程未done。从本断点和真实失败日志接续，不从旧READY/批准自动运行。
 
 > 2026-11-19 R5实际Native拒绝历史断点：用户已精确批准005c/b054，父授权Root/execution/user-approved-r5pair-1795067668753/，E0281active；R5 v1唯一一次run(PID42448 nonceb197b36dc1b9591dc41de8ea311c1535)取得NativeCreateDirectoryW ret0 err5 ERROR_ACCESS_DENIED→installer20，wrapper0不作成功。target/两keys before/after absent，文件全null，无postverify/App/v2/retry/cleanup。证据Root/v1-r5-install-failure-1795067772094，receiptacbbddbc…；不再是R4 OUTDIR24误判。fffe只读当日parentDACL/token/AccessCheck和13:55±5min exactpath系统阻断日志，f7只读核ret/err证据与推论；不得ACL/security变更、提权、创建Programs探测目录或换进程绕拒绝，不改包/真实源。旧已退出token未知，当前whoami不能替代；err5不能直接归Defender/ACL。13:54新AC-only guard bash-7a95ccc0106943dc已ON，旧c47已取消/收集terminated exit1。工程只读诊断继续，实际执行停止。

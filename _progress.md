@@ -4,7 +4,11 @@
 
 ## 目标
 
-## P6-03 正常启动、发布与恢复验证（T0102，2026-11-19恢复）
+## P6-03 正常启动、发布与恢复验证（T0102）
+
+2026-11-21最新断点 by codex（主Agent直接处理，不调用子Agent）：已恢复E0299，基线ba694da/Git clean。亲自纠正旧AccessCheck缺2参数的错误，正确权限查询证明当前Medium普通进程可向Programs新增子目录、Root允许/System32拒绝；原两个R5 exe与工作区继承Low标签。Root纯只读NSIS实跑PID44120/RID4096，Programs OPEN_EXISTING对应权限句柄-1/err5、Root句柄成功，复现MIC no-write-up链路；Microsoft规则亦一致。不改任何标签/ACL/策略、不重跑installer。已有3个新私有产物副本（2原R5字节相同+1纯探针），修复清单15db85d3…仅拟将3副本mandatory label设Medium、保字节/owner/group/DACL/原件/所有目录。标签修正脚本默认只预览、真实批准门12断言通过，新增只读发布标签检查8断言通过；尚未应用。需具体批准标签修正+一次受控R5重验，先Medium纯探针访问过才v1安装/normal重开，全部前提过才v2。详见[低完整性标签证据与修复方案](docs/P6-03低完整性标签根因与修复.md)。持久goal已改direct，resume API仍拒model，本轮依据用户直接请求推进；不绕过面板，不复启子Agent。
+
+以下2026-11-19各条为按时点历史，当前状态以上段为准。
 
 2026-11-19 by codex：用户明确“继续推进”，同T0102追加E0273 in_progress；当前基线50dae887，Git工作树恢复前干净，10:13只读核target/两HKCU/旧validation进程均无。使用fresh DF/high实现者fffe1fa2和独立只读f7a7f7a0，父仅协调/公共文档/审批/最终提交；先一次修清hook顺序、BOOL/183、exact key存在性、v2归属、SetOutPath真检查及日志，少量必要Root-only证明后freeze小源码审清，再构建两包，不重跑旧矩阵。所有旧/新setup实际执行继续暂停，新hash必须具体替换批准。旧自动目标resume被运行时拒绝（model cannot resume a paused goal; user must resume it），目前仍paused/disarmed；本轮依据直接请求推进，自动跨轮需用户目标面板恢复，不绕过控制。防睡眠新job bash-c47c25d6c8b8469b（AC-only/240min）已启动。此前终止记录及失败制品原样保留，恢复不代表安装或人工验收通过。
 
