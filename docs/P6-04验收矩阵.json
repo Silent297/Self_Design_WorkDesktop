@@ -1,0 +1,358 @@
+{
+  "schema": "p6-04-product-acceptance-matrix-v1",
+  "at": "2026-11-22T07:17:21.262Z",
+  "task": "T0113",
+  "criteriaSource": "实施路线与验收.md 原A01-A20，要求未改",
+  "engineeringEvidenceCounts": {
+    "pass": 14,
+    "notExecuted": 6,
+    "fail": 0,
+    "notApplicable": 0
+  },
+  "productAcceptance": "未执行",
+  "statusMeaning": "14表示有通过的限定工程分项，非14项完整产品验收；严格保留原需求与未覆盖边界。",
+  "currentSource": {
+    "storageSha256": "c8d27f7d0e23240828ee280525f2e3e0cdf0e5f3080969c1aad83ff70b23af98",
+    "newFix": "Windows native SQLite constructor and backup path namespacing with special-name preservation",
+    "installedASARIncludesFix": false
+  },
+  "freshValidation": {
+    "gapExecutedAt": "2026-11-21T10:06:06.512Z",
+    "p2ExecutedAt": "2026-11-21T10:07:46.840Z",
+    "gapTests": "84/84 Node; before/after63",
+    "p2": "144/144 Node + 144/144 Electron Node; before/after50",
+    "note": "套件重叠不相加；Electron Node是测试当前源码，不是已装ASAR升级。"
+  },
+  "rows": [
+    {
+      "id": "A01",
+      "scene": "首页与同屏",
+      "originalStandard": "首页有模块入口；日程、待办及笔记或 Agent 可同时显示，不依赖任务栏切换。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P3-04整体验收与交接.md:49 (local A01 = L02/L03/I01, 2026-11-13, 14/14 suites)",
+        "docs/P4-04实现与验收.md real-sample result: notes+schedule+todo simultaneously visible at 820x600/125%",
+        "docs/P5-01B-5B实现与验收.md: three persistent views, mode switch only toggles hidden, same-screen"
+      ],
+      "coveredScope": "home entries; three modules same-screen; state preserved across mode/layout switches; narrow fallback",
+      "remaining": "已装validation.2实际同屏显示日程/待办/Agent，笔记编辑器尚未在该安装版打开；人工缩放/窗口体验另待。P3 136组GUI历史批次早于P5界面变化，代码字节核对和当前Node回归不能当作今天重跑整套GUI。",
+      "evidenceLevel": "E5+E1 layout",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A02",
+      "scene": "基本功能保留",
+      "originalStandard": "课程、双视图、手动排程、三类型待办、排序置顶、状态、重复事项、多学期及导入导出通过旧行为对照。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/旧功能行为对照.md section 1 (2026-11-09/11-11): read-only source comparison, old app never started",
+        "docs/P3-04整体验收与交接.md:52-88 local A04/A12/A15/A19/A22/A23/A30/A31/A32/A33/A35/A36 all pass",
+        "docs/P3-04整体验收与交接.md:45 sorting compared against actual list order"
+      ],
+      "coveredScope": "synthetic GUI for all listed behaviors incl. single occurrence completion, failed state, import preview/backup/retry/undo",
+      "remaining": "old app not run in parallel; comparison is source+doc based; real data / 22 weeks / performance not verified; P3 GUI batch predates P5 UI changes",
+      "evidenceLevel": "E5+E6",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A03",
+      "scene": "去除旧 AI 排程",
+      "originalStandard": "不再显示原入口、原弹窗和专用 API 配置；自然语言添加待办仍可用。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P3-04整体验收与交接.md:87 local A39 (I01/I14/P01) removes old AI entry/API, no network calls",
+        "docs/P3-04整体验收与交接.md:61 local A13 local one-sentence input (local parser)",
+        "docs/P2-05实现与验收.md section 4 top-level ai excluded from migration/export"
+      ],
+      "coveredScope": "no old entry/dialog/API config; local natural-language todo creation; ai excluded from migration/export",
+      "remaining": "real old data.json ai config not read (not authorized); original dialog judged by source comparison; local parser is not a model",
+      "evidenceLevel": "E5+E6",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A04",
+      "scene": "完整迁移",
+      "originalStandard": "全部学期数量及关键字段一致，关联无缺失，顺序、置顶及完成失败状态保持；异常不静默丢弃。",
+      "engineeringEvidenceState": "未执行",
+      "evidence": [
+        "docs/P6-02导入核验.md sections 1-3: 2 semesters / 16 courses / 201 todos / 459 schedules, 678 id_map, 9 relation checks 0, schema4/quick ok/FK0",
+        "docs/P6-02导入核验.md section 2: 404 differences all absent-field defaults, explicit-null 0, value-changed 0, export canonical d8e2... equals plan.target",
+        "docs/P6-02导入核验.md section 3: pre-import backup, approve once, execute once, same-key replay same receipt",
+        "docs/P6-02导入核验.md section 7: independent post-review PASS",
+        "docs/P6-02导入核验.md section 10: user spot-check pending, A04/P6 overall not auto-complete",
+        "docs/P6-01预检 preparation metadata (2026-11-16) keeps the older pending batch as history"
+      ],
+      "coveredScope": "real designated source to isolated target: counts delta 0, failed 5 preserved, relations 0, canonical equal; UI private copy weeks 12/13 only",
+      "remaining": "target is an isolated verification DB, not the daily library; UI covered only weeks 12/13 on a private copy; another semester has no per-week DOM; user spot-check not done; order/pinned only indirectly via canonical equality",
+      "evidenceLevel": "E2",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A05",
+      "scene": "原文件编辑",
+      "originalStandard": "保存后原 Markdown 文件更新，中文路径及附件关联正常，不修改无关目录与 Obsidian 配置。",
+      "engineeringEvidenceState": "未执行",
+      "evidence": [
+        "docs/P4-01实现与验收.md behavior: save writes the selected original file; snapshots+hash+encoding; excludes .obsidian/.git/.dsh/backup/recovery",
+        "docs/P4-01实现与验收.md:74 1,092,010-byte Chinese sample saved",
+        "docs/P4-02实现与验收.md:39 path/protocol/junction rejection",
+        "docs/P4-04实现与验收.md:30 real originals were never physically saved; edits only on isolated working copy",
+        "docs/P4-04实现与验收.md: originals 48/48 hash unchanged (read-only)"
+      ],
+      "coveredScope": "synthetic save-updates-original with encoding/newline/Chinese sample; real originals proven unchanged",
+      "remaining": "no save ever on a real original; real .obsidian not compared before/after a real save; real attachment association not covered; P2 pathname TOCTOU remains",
+      "evidenceLevel": "E5 (E1 read-only only)",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A06",
+      "scene": "文件关联",
+      "originalStandard": "指定样本中的链接可正确跳转；缺失和重名目标明确提示。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P4-02实现与验收.md:14/20 ambiguous multi-result chooser, missing target prompt only, incomplete over limit",
+        "docs/P4-02实现与验收.md:57 14/14, pageerror 0, network 0",
+        "docs/P4-04实现与验收.md:26 real 6 notes, 77 headings, 15 links, 5 wiki jumps"
+      ],
+      "coveredScope": "markdown/wiki/alias/heading/image; ambiguous and missing prompts code+test; 5 real jumps",
+      "remaining": "real sample did not construct missing/ambiguous cases; block refs/formulas/embeds explicitly out of scope; no persistent link index",
+      "evidenceLevel": "E5+E1",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A07",
+      "scene": "历史会话",
+      "originalStandard": "能列出指定已有 Session，选中后保持必要上下文继续对话，重开可见新增内容。",
+      "engineeringEvidenceState": "未执行",
+      "evidence": [
+        "docs/P1兼容性与权限报告.md section 12 (2026-11-07): real designated session continued, recall after reopen, 4+4 messages, real model calls, watermark 20->63",
+        "docs/P5-01A实现与验收.md: product external view only list/projections/page; follow/send/cancel rejected",
+        "docs/P5-01B-5B实现与验收.md: explicitly does not restore or continue external DSH sessions; own sessions independent"
+      ],
+      "coveredScope": "P1 probe-level real session continuation and reopen context; product-level read-only list/paging; own-session continuation on synthetic",
+      "remaining": "no product path to continue an existing external session (deliberately disabled); P1 authorization limited to P1; installed build never connected to real DSH; real provider only used in P1",
+      "evidenceLevel": "E4 probe / E5 product",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A08",
+      "scene": "审核前无写入",
+      "originalStandard": "Agent 提案、拒绝、修改建议期间，正式日程、待办和文档内容不变。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P5-02实现与验收.md isolated proposal: pending only, business revision/entities/note bytes unchanged",
+        "docs/P5-03实现与验收.md:90 full canonical review with no business write; :94 native cancel writes nothing",
+        "docs/P5-04实现与验收.md: proposal zero-write; revise invalidates old review"
+      ],
+      "coveredScope": "time and file proposals zero-write; reject/cancel/revise paths; review body not stored as business data",
+      "remaining": "synthetic data/deterministic adapter; real provider not driving proposals; real notes/DB not used; proposals created by fixture or literal protocol directive (F1), not user natural language",
+      "evidenceLevel": "E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A09",
+      "scene": "防旁路写入",
+      "originalStandard": "经文件工具、命令、插件或文档诱导的未批准写入被实际阻止；不能只验证工作台按钮。",
+      "engineeringEvidenceState": "未执行",
+      "evidence": [
+        "docs/P5-02实现与验收.md:85 unknown write/edit/bash/pwsh/subagent/mcp tools not executed; tool body not incremented",
+        "docs/P1兼容性与权限报告.md:32 isolated host loaded official edit/read/write/pwsh, 25/25 denied existing/new/out-of-root/elevation/background shell/plugin writes/nested dispatch; plugin body not executed",
+        "docs/P5-04实现与验收.md boundary: deterministic synthetic adapter only"
+      ],
+      "coveredScope": "fixed registry/allowlist; model cannot approve/execute; out-of-root/elevation/plugin body denied; no generic shell/network tool surface",
+      "remaining": "no real provider / real plugin / document-induced (prompt injection) attempt in the product; P1 real-model toolchain not verified; external DSH plugins not broadly tested; P1 guard was acceptance-only",
+      "evidenceLevel": "E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A10",
+      "scene": "审批版本绑定",
+      "originalStandard": "提案改版、文件或日历变化、切换学期后，旧批准不能误写；需要重查或重新预览。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P5-03实现与验收.md:92 r1->r2 old reviewId REVIEW_STALE; :93 revoke/reauthorize/entity revision; :94 semester switch / native cancel; :96 semester switch during native await; :102 native Session/modelScope change",
+        "docs/P5-04实现与验收.md A10/A14: external change blocks execute; file change inside native callback blocks write"
+      ],
+      "coveredScope": "time+file; revision, external change, semester, session/scope, native-time changes; old approvals superseded",
+      "remaining": "synthetic; real system dialog not manually clicked; real calendar/file scale not used",
+      "evidenceLevel": "E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A11",
+      "scene": "重复执行",
+      "originalStandard": "重复点击和断线重试只形成一次业务变更。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P5-03实现与验收.md:91 repeated execute same executionId, fresh controller reconciliation; :98 occupied key EXECUTION_CONFLICT; :103 disconnect/reconnect same receipt, host replacement rejected",
+        "docs/P2-05实现与验收.md:59 migration same key same receipt, cross-batch conflict",
+        "docs/P5-04实现与验收.md:64 ticketless same receipt, counts unchanged"
+      ],
+      "coveredScope": "time/file/migration idempotency; disconnect and reconnect; no-reviewId zero write",
+      "remaining": "extreme concurrent UI races not covered (P5-03 states); real provider retry not done",
+      "evidenceLevel": "E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A12",
+      "scene": "日程整批提交",
+      "originalStandard": "批次中一项非法时不出现半批落库；课程和安排冲突按规则拦截。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P2-05实现与验收.md section 5: one transaction; whole-batch failure stays approved and is not reported as success",
+        "docs/P2-05实现与验收.md:82 invalid type/date/conflict blocks the whole source",
+        "docs/P3-04整体验收与交接.md:17 invalid batch atomic rejection within the 15 groups",
+        "docs/P5-03实现与验收.md:108 existing course/schedule CONFLICT, free slot dryRun passes"
+      ],
+      "coveredScope": "transaction atomicity; whole-source blocking; course/schedule conflicts; failure scene retained",
+      "remaining": "P5 extraOccupied not dynamically added (P5-03:124 says covered by older P2 tests); real scale/concurrency not used",
+      "evidenceLevel": "E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A13",
+      "scene": "文件恢复",
+      "originalStandard": "多文件执行中强制中断，重开能识别待恢复状态；无静默部分成功和后续改动丢失。",
+      "engineeringEvidenceState": "未执行",
+      "evidence": [
+        "docs/P5-04实现与验收.md A13: independent fixture child SIGKILL/exit 1 after first-file barrier; fresh instance identifies a-after/b-before, bidirectional approval links, recovered/failed/recover_files audit and before bytes/time",
+        "docs/P5-04实现与验收.md:66 mixed conflict keeps user bytes; :67 root switch rejected",
+        "docs/P5-04实现与验收.md boundary and docs/P5-04T97修正与复核.md section 5: no full Electron GUI hard-kill file recovery"
+      ],
+      "coveredScope": "journal+controller/native layered hard-interrupt recovery; multi-file partial state; external conflict retention; partial never reported as applied",
+      "remaining": "no full GUI hard kill; no power-loss/disk damage; real notes not used; native stub",
+      "evidenceLevel": "E5 fixture",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A14",
+      "scene": "撤销",
+      "originalStandard": "可撤销日程和文档操作；存在后续编辑时不覆盖无关新内容，冲突可见。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P5-03实现与验收.md:104 later edit -> undoable false / CHANGED_AFTER_EXECUTION / CONFLICT / title kept / undo_conflict audit; :105 new relation conflict; :106 unrelated revision does not block",
+        "docs/P5-04实现与验收.md:68 hidden editor undo after->base with exact bytes; :69 UI undo via main/preload"
+      ],
+      "coveredScope": "schedule+document undo; conflict refuses overwrite; audit; human undo after grant revoked",
+      "remaining": "synthetic; real files not undone; system dialog stub",
+      "evidenceLevel": "E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A15",
+      "scene": "路径与预览安全",
+      "originalStandard": "授权根之外的路径、目录联接越界、脚本和非许可协议无法取得写入或执行能力。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P4-02实现与验收.md:39 rejects absolute/drive/UNC/external protocols/device names/ADS/excluded dirs/out-of-root parent/junction/hardlink",
+        "docs/P4-01实现与验收.md:49 excludes .obsidian/.git/.dsh/credentials/cache/backup/recovery; snapshots disjoint from root",
+        "docs/P2-05实现与验收.md:129 junction regression",
+        "docs/P1兼容性与权限报告.md:32 25/25 rejects background shell/elevation/nested dispatch/plugin writes"
+      ],
+      "coveredScope": "product path resolution/inert preview; tool surface rejects shell/scripts; isolated host guard; junction/hardlink",
+      "remaining": "real DSH plugins and version combinations not verified; malicious cross-process file replacement (P2 TOCTOU) remains; product exposes no script surface so 'script' is proven by tool-surface denial",
+      "evidenceLevel": "E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A16",
+      "scene": "数据刷新",
+      "originalStandard": "批准执行或外部笔记变更后，对应视图在重新查询后显示一致结果，无需重启。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P5-03实现与验收.md:17 time.changed -> renderer re-query refreshes calendar/todo DOM",
+        "docs/P5-04实现与验收.md:37/68 notes.changed, tree re-query, dirty draft kept, drop then re-read after",
+        "docs/P6-02导入核验.md:77/87 UI private copy weeks 12/13 match DB",
+        "docs/P3-04整体验收与交接.md:86 local A38"
+      ],
+      "coveredScope": "time/notes/post-migration views; external change notice; no restart",
+      "remaining": "real notes root not used; installed build did not open notes; real provider not driving",
+      "evidenceLevel": "E5+E2 UI",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A17",
+      "scene": "独立与停用",
+      "originalStandard": "Agent 断开不影响笔记及时间模块；停用或关闭视图不删除数据或误关共享依赖。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P6-03验证结果.md:22 installed UI after disconnect still shows Synthetic Todo/schedule, openable",
+        "docs/P5-01A实现与验收.md disconnect clears list but keeps draft",
+        "docs/P5-01B-5B实现与验收.md mode/hide only toggles hidden, state not lost",
+        "docs/P3-04整体验收与交接.md:50 local A02 close/restore keeps data"
+      ],
+      "coveredScope": "installed build time module after disconnect; isolated notes/Agent hide-restore; drafts retained",
+      "remaining": "installed build never opened notes then disconnected (notes root not selected); real external DSH disconnect not done (synthetic host)",
+      "evidenceLevel": "E3 time + E5 notes",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A18",
+      "scene": "会话并发",
+      "originalStandard": "同一 Session 的原桌面端和工作台写入按已验证策略协调，不能重复执行工具。",
+      "engineeringEvidenceState": "未执行",
+      "evidence": [
+        "docs/P1兼容性与权限报告.md:31 immediate duplicate requestId actually produced 2 user messages and 2 replies (server dedup defect)",
+        "docs/P1兼容性与权限报告.md:32/322 RequestAdmission 7/7 (12-way concurrent dispatch once, cross-instance, unknown/conflict), not wired into real send",
+        "docs/P1兼容性与权限报告.md:235 SessionAlreadyOwnedError write lock; :284 forbid desktop+workbench co-writing the same session",
+        "docs/P5-01B-5B实现与验收.md own sessions independent; external read-only"
+      ],
+      "coveredScope": "single-writer lock measured; client admission design+isolated tests; product avoids co-write by read-only external + independent own session",
+      "remaining": "no measured dual-writer coordination on the same session; admission not wired to real send; server dedup defect unfixed; real provider unused",
+      "evidenceLevel": "E4/E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A19",
+      "scene": "隐私与导出",
+      "originalStandard": "导出、日志及错误提示不包含凭据或无关会话正文，备份不被默认索引。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P2-05实现与验收.md:95 top-level ai excluded, no apiKey in snapshot/export; :97 unknown fields stored as paths only",
+        "docs/接口与数据契约.md:386 credentials memory-only, not on disk/log/proposal/export",
+        "docs/P5-01A实现与验收.md does not output remote error text/Cookie/token",
+        "docs/P4-01实现与验收.md:49 tree excludes credentials/backup/recovery",
+        "docs/P4-04实现与验收.md redacted screenshots"
+      ],
+      "coveredScope": "export/migration/notes tree/error-message code+test layer; backup dirs not indexed by default",
+      "remaining": "no manual review of a real export file or real log; real provider error body untested; backup retention/encryption/ACL not implemented (P2-05:101)",
+      "evidenceLevel": "E6+E5",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    },
+    {
+      "id": "A20",
+      "scene": "Windows 安装",
+      "originalStandard": "新安装环境可启动；SQLite 与编辑器资源齐全；退出重开、升级保留数据、失败恢复可用。",
+      "engineeringEvidenceState": "通过",
+      "evidence": [
+        "docs/P6-03验证结果.md:15-23 v1 real install exit0 + two HKCU + files/version/ASAR/marker; LR2 two normal launch/close/reopen; v2 upgrade exit0 + 16 checks; backup/restore schema4/quick/FK/canonical; disconnect",
+        "_work/p6-03/validation-1794896389784-b2a1ba4a/direct-20261121-r1/FINAL-RESULT.json: 31 assertions, version .2, app f9d397..., ASAR b79d09..., uninstaller f6bace..., canonical a8b194..., counts 1/1/1/1, WAL absent",
+        "docs/P6-03验证结果.md:54 NotSigned, fixed target, no shortcuts"
+      ],
+      "coveredScope": "real installer+HKCU+fixed target; upgrade retains data; normal close/reopen; app-API backup restore; failure (v2 first exit2) retained v1 and data",
+      "remaining": "not a clean machine/new user; editor assets never opened in the installed build; restore not via UI menu; validation.2 unsigned, production version 0.1.0; human double-click pending",
+      "evidenceLevel": "E3",
+      "fullProductAcceptance": "未执行",
+      "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
+    }
+  ]
+}

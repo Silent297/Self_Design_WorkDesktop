@@ -1,7 +1,12 @@
 const { DatabaseSync, backup } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
+const path = require('node:path');
 const { canonical, fail, check, hash } = require('../time/rules.cjs');
+
+// Preserve SQLite special names and non-string filename forms.
+const sqlitePath = filename => typeof filename === 'string' && filename !== ':memory:' && filename !== ''
+  ? path.toNamespacedPath(filename) : filename;
 
 const TABLES = Object.freeze({ semester: 'semesters', course: 'courses', todo: 'todos', schedule: 'schedules' });
 const COLUMNS = Object.freeze({
@@ -172,7 +177,7 @@ CREATE TABLE migration_id_map(
 
 class Storage {
   constructor(filename) {
-    this.db = new DatabaseSync(filename, { timeout: 1000 });
+    this.db = new DatabaseSync(sqlitePath(filename), { timeout: 1000 });
     try {
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
       check(this.db.prepare('PRAGMA foreign_keys').get().foreign_keys === 1, 'Foreign keys must be enabled');
@@ -331,7 +336,9 @@ class Storage {
   async backupTo(filename) {
     check(typeof filename === 'string' && filename.length > 0, 'An explicit backup filename is required');
     check(!fs.existsSync(filename), 'Backup target must be a new file');
-    return backup(this.db, filename);
+    // Native SQLite needs the extended Windows form beyond MAX_PATH; Node fs
+    // already accepts these paths. This is the same checked destination.
+    return backup(this.db, sqlitePath(filename));
   }
   close() { this.db.close(); }
 }
