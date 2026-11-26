@@ -4,13 +4,13 @@
   "task": "T0113",
   "criteriaSource": "实施路线与验收.md 原A01-A20，要求未改",
   "engineeringEvidenceCounts": {
-    "pass": 14,
-    "notExecuted": 6,
+    "pass": 15,
+    "notExecuted": 5,
     "fail": 0,
     "notApplicable": 0
   },
   "productAcceptance": "未执行",
-  "statusMeaning": "14表示有通过的限定工程分项，非14项完整产品验收；严格保留原需求与未覆盖边界。",
+  "statusMeaning": "截至2026-11-26，15项具备通过的限定工程分项，最终产品联验与用户结论仍待完成。",
   "currentSource": {
     "storageSha256": "c8d27f7d0e23240828ee280525f2e3e0cdf0e5f3080969c1aad83ff70b23af98",
     "newFix": "Windows native SQLite constructor and backup path namespacing with special-name preservation",
@@ -225,15 +225,15 @@
       "id": "A13",
       "scene": "文件恢复",
       "originalStandard": "多文件执行中强制中断，重开能识别待恢复状态；无静默部分成功和后续改动丢失。",
-      "engineeringEvidenceState": "未执行",
+      "engineeringEvidenceState": "通过",
       "evidence": [
         "docs/P5-04实现与验收.md A13: independent fixture child SIGKILL/exit 1 after first-file barrier; fresh instance identifies a-after/b-before, bidirectional approval links, recovered/failed/recover_files audit and before bytes/time",
         "docs/P5-04实现与验收.md:66 mixed conflict keeps user bytes; :67 root switch rejected",
-        "docs/P5-04实现与验收.md boundary and docs/P5-04T97修正与复核.md section 5: no full Electron GUI hard-kill file recovery"
+        "docs/P6-04候选安装与中断恢复.md 2026-11-26: unpacked validation.4 Electron GUI; actual main-process SIGKILL after first of two note replacements; stale preview rejected; exact compensation and journal recovered"
       ],
-      "coveredScope": "journal+controller/native layered hard-interrupt recovery; multi-file partial state; external conflict retention; partial never reported as applied",
-      "remaining": "no full GUI hard kill; no power-loss/disk damage; real notes not used; native stub",
-      "evidenceLevel": "E5 fixture",
+      "coveredScope": "packaged synthetic GUI, durable partial state and same-session re-open, external edit retained, successful mixed file and todo compensation",
+      "remaining": "installed candidate and human product acceptance pending; scripted native dialogs; synthetic notes",
+      "evidenceLevel": "E5 + candidate GUI",
       "fullProductAcceptance": "未执行",
       "fullProductAcceptanceNote": "原标准的最终产品联验/用户结论尚未签署；工程分项状态不能直接当最终产品通过。"
     },

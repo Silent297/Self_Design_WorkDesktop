@@ -507,6 +507,7 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       const result = await api(method, input);
       if (!result.ok) message = `操作未完成：${result.error.code}。草稿仍保留。`;
       render(result.data);
+      if (result.ok && ['connect', 'disconnect', 'selectSession'].includes(method)) await refreshBusiness();
       return result;
     } catch { message = `${real ? '模型' : '验证'}服务不可用，草稿仍保留。`; }
     finally { busy = false; render(); if (options.preserveScroll) scrollAnchor = null; }
