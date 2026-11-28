@@ -11,6 +11,7 @@
 - [ ] 独立 Windows 的安装、打包启动和卸载需有同提交回执。已准备 `Windows release check`，用户已授权推送测试分支触发验收。
 - [x] 2026-11-28 by codex：独立 Windows 首次构建确认 Electron 45 的 npm 包安装成功后仍缺少 `dist`。发布脚本现在在缺少二进制时调用锁定版本的 Electron 安装器，验收步骤输出提交、安装包哈希和验收回执。[首次独立运行](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/46146825804)
 - [x] 2026-11-28 by codex：独立环境已通过构建、安装登记与已装字节核对，快捷方式校验发现不同环境的结果不一致。统一采用现有产品名 **SelfDesign WorkDesktop** 作为开始菜单快捷方式名，并在验收中核对文件、注册名和实际目标。[第二轮独立运行](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/46148465156)
+- [x] 2026-11-28 by codex：独立复验通过开始菜单、打包启动和冒烟。旧脚本在安装目录消失后检查到快捷方式仍在。验收改为用临时副本和 `_?=` 等待实际卸载进程，并要求目录、快捷方式和两条安装登记全部清除。[第三轮独立运行](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/46149727305)
 
 ## 2026-11-28 安装本机 DSH 桥接插件（T0135）
 

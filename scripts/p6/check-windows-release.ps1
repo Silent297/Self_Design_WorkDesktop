@@ -22,10 +22,8 @@ $dsh = @((Join-Path $env:LOCALAPPDATA 'Programs/DeepSeek Harness/DeepSeek Harnes
 $dshPresent = [bool]($dsh | Where-Object { Test-Path -LiteralPath $_ })
 if ($dshPresent -and !$AllowLocalDSH) { throw 'Use a clean Windows machine without a DSH runtime.' }
 
-function AssertAbsent() {
-  foreach ($item in $target,$shortcut,$installKey,$uninstallKey) {
-    if (Test-Path -LiteralPath $item) { throw "Release is already installed: $item" }
-  }
+function Get-InstallResidue() {
+  $target,$shortcut,$installKey,$uninstallKey | Where-Object { Test-Path -LiteralPath $_ }
 }
 function Sha([string]$File) { (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant() }
 function Run([string]$File, [string]$Arguments, [hashtable]$Environment = @{}) {
@@ -42,8 +40,25 @@ function Run([string]$File, [string]$Arguments, [hashtable]$Environment = @{}) {
   if (!$process.WaitForExit(90000)) { throw "Process is still running (PID $($process.Id))." }
   if ($process.ExitCode -ne 0) { throw "$File exited with code $($process.ExitCode)." }
 }
+function Uninstall-Release() {
+  # NSIS normally spawns a temporary copy and exits. Run a byte-identical
+  # copy with _?= so WaitForExit observes the actual uninstaller.
+  $copy = Join-Path $scratch (([IO.Path]::GetRandomFileName()) + '-uninstall.exe')
+  [IO.File]::Copy($uninstaller, $copy, $false)
+  if ((Sha $copy) -ne (Sha $uninstaller)) { throw 'Temporary uninstaller SHA-256 mismatch.' }
+  Run $copy "/S /currentuser _?=$target"
 
-AssertAbsent
+  $deadline = (Get-Date).AddSeconds(20)
+  $remaining = @(Get-InstallResidue)
+  while ($remaining.Count -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 250
+    $remaining = @(Get-InstallResidue)
+  }
+  if ($remaining.Count) { throw "Uninstall left installation records: $($remaining -join ', ')" }
+}
+
+$existing = @(Get-InstallResidue)
+if ($existing.Count) { throw "Release is already installed: $($existing -join ', ')" }
 $scratch = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName() + '-workdesktop-release')
 $null = New-Item -ItemType Directory -Path $scratch
 $setup = Join-Path $scratch $setupName
@@ -75,11 +90,9 @@ try {
   $verification = Get-Content -LiteralPath $smoke -Raw | ConvertFrom-Json
   if (!$verification.pass -or $verification.mode -ne 'packaged' -or $verification.appVersion -ne $metadata.version) { throw 'Packaged app smoke test failed.' }
   $result.app = $verification.smokes
-  Run $uninstaller '/S /currentuser'
-  $deadline = (Get-Date).AddSeconds(20)
-  while ((Test-Path -LiteralPath $target) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
-  AssertAbsent
+  Uninstall-Release
   $installed = $false
+  $result.uninstalled = $true
   $result.pass = $true
 } catch {
   $result.error = $_.Exception.Message
@@ -87,7 +100,7 @@ try {
 } finally {
   try {
     if ($installed -and (Test-Path -LiteralPath $uninstaller) -and !(Get-Process -Name 'SelfDesignWorkDesktop' -ErrorAction SilentlyContinue)) {
-      Run $uninstaller '/S /currentuser'
+      Uninstall-Release
     }
   } finally {
     $destination = Join-Path $root ('windows-install-check-' + [DateTimeOffset]::Now.ToUnixTimeMilliseconds() + '.json')
