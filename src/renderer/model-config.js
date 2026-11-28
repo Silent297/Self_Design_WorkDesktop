@@ -1,5 +1,5 @@
 const errorMessages = {
-  INVALID_MODEL_CONFIG: '请检查模型名称、HTTPS 地址、密钥和长度。更换接口地址时需输入该接口的密钥。',
+  INVALID_MODEL_CONFIG: '请检查模型名称、接口地址、密钥和长度。地址支持 HTTPS 和本机 127.0.0.1 HTTP。更换接口地址时需输入该接口的密钥。',
   MODEL_STORAGE_UNAVAILABLE: '系统的凭据加密不可用。',
   MODEL_STORAGE_READ_FAILED: '无法读取这台设备保存的模型配置。',
   MODEL_STORAGE_WRITE_FAILED: '配置保存失败，请重试。',
@@ -33,6 +33,7 @@ export function mountModelConfig(panel) {
     <fieldset>
       <label>显示名称<input name="name" maxlength="160" required></label>
       <label>API 基础地址<input name="baseURL" type="url" aria-label="模型 API 基础地址" placeholder="https://api.example.com/v1" required></label>
+      <p class="model-config-note">本机接口可以使用 http://127.0.0.1:端口/v1，其他地址使用 HTTPS。</p>
       <label>模型名称<input name="model" aria-label="模型名称" required></label>
       <label>API 密钥<input name="apiKey" type="password" aria-label="模型 API 密钥" autocomplete="off"></label>
       <div class="model-config-limits">

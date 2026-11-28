@@ -4,10 +4,11 @@ function installModelNetwork(baseURL,fetchImpl=globalThis.fetch) {
  const net=require('node:net'),scope=new AsyncLocalStorage(),connect=net.Socket.prototype.connect;
  const stats={requests:0};
  const endpoint=baseURL?new URL(baseURL.replace(/\/$/,'')+'/chat/completions'):null;
+ const endpointPort=endpoint?.port||(endpoint?.protocol==='http:'?'80':'443');
  net.Server.prototype.listen=fail;
  net.Socket.prototype.connect=function(...args){
   const options=Array.isArray(args[0])?args[0][0]:args[0];
-  if(!scope.getStore()||!endpoint||typeof options!=='object'||String(options.port)!==(endpoint.port||'443')||options.host!==endpoint.hostname)fail();
+  if(!scope.getStore()||!endpoint||typeof options!=='object'||String(options.port)!==endpointPort||options.host!==endpoint.hostname)fail();
   return connect.apply(this,args);
  };
  globalThis.fetch=async(input,init)=>{

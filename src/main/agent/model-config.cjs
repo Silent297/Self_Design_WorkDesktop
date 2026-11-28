@@ -7,7 +7,8 @@ function validate(input) {
   if (typeof input.apiKey !== 'string' || !/^[\x21-\x7e]{1,4096}$/.test(input.apiKey.trim())) fail();
   if (typeof input.baseURL !== 'string' || input.baseURL.length > 1024) fail();
   let url; try { url = new URL(input.baseURL); } catch { fail(); }
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !url.hostname || /[\s\\]/.test(input.baseURL)) fail();
+  const localHttp = url.protocol === 'http:' && url.hostname === '127.0.0.1';
+  if ((!localHttp && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash || !url.hostname || /[\s\\]/.test(input.baseURL)) fail();
   if (!Number.isSafeInteger(input.contextWindow) || input.contextWindow < 1024 || input.contextWindow > 2000000
     || !Number.isSafeInteger(input.maxTokens) || input.maxTokens < 1 || input.maxTokens > input.contextWindow) fail();
   return Object.freeze({model:input.model,baseURL:url.href.replace(/\/$/,''),contextWindow:input.contextWindow,maxTokens:input.maxTokens,apiKey:input.apiKey.trim()});

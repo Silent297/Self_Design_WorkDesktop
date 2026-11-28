@@ -18,6 +18,16 @@ test('model configuration snapshots never return the API key and clearing remove
 test('invalid endpoint, secret-bearing URL and excess fields preserve prior configuration',()=>{
  const c=createModelConfig();c.call('configure',fixture());for(const patch of [{baseURL:'http://model.invalid'},{baseURL:'https://user:password@model.invalid'},{baseURL:'https://model.invalid/?token=secret'},{baseURL:'https://model.invalid/#key'},{extra:true},{apiKey:'bad\nheader'},{maxTokens:40000}]){const r=c.call('configure',{...fixture(),...patch});assert.equal(r.ok,false);assert.equal(r.data.model,'sample-model');assert.ok(!JSON.stringify(r).includes('secret'));}
 });
+test('plain HTTP model profiles are limited to the IPv4 loopback endpoint',()=>{
+ const baseURL='http://127.0.0.1:3425/v1';
+ const profile=providerConfig({...fixture(),baseURL:baseURL+'/'});
+ assert.equal(profile.providers['workbench-model'].baseURL,baseURL);
+ for(const address of ['http://192.168.1.20:3425/v1','http://0.0.0.0:3425/v1',
+  'http://localhost:3425/v1','http://127.0.0.1.example.invalid:3425/v1',
+  'http://127.0.0.1:3425/v1?token=secret','http://user@127.0.0.1:3425/v1']){
+  assert.throws(()=>validate({...fixture(),baseURL:address}),{code:'INVALID_MODEL_CONFIG'},address);
+ }
+});
 test('provider profile declares exact model, credential reference and no inline secret',()=>{
  const p=providerConfig(fixture()).providers['workbench-model'];assert.equal(p.api,'openai-completions');assert.equal(p.baseURL,'https://model.invalid/v1');assert.equal(p.apiKeyEnv,'WORKBENCH_MODEL_KEY');assert.equal(p.models[0].id,'sample-model');assert.ok(!JSON.stringify(p).includes('fake-private-key'));assert.equal(validate({...fixture(),apiKey:' fake-private-key '}).apiKey,'fake-private-key');
 });
@@ -38,19 +48,21 @@ test('encrypted model list and selection survive restart; stale updates do not c
  assert.equal(first.call('save',{name:'First',...fixture()}).ok,true);
  assert.equal(stale.call('save',{name:'Stale',...fixture()}).error.code,'MODEL_CONFIG_CHANGED');
  assert.deepEqual(stale.snapshot().profiles.map(profile=>profile.name),['First']);
- assert.equal(first.call('save',{name:'Second',...fixture(),model:'another-model',apiKey:'another-fake-secret'}).ok,true);
+ const localURL='http://127.0.0.1:3425/v1';
+ assert.equal(first.call('save',{name:'Second',...fixture(),baseURL:localURL,model:'another-model',apiKey:'another-fake-secret'}).ok,true);
  const second=first.snapshot().profiles[1].id;
  assert.equal(first.call('select',{id:second}).ok,true);
  first.dispose();
  const reopened=open();
  assert.equal(reopened.snapshot().activeId,second);
+ assert.equal(reopened.forWorker().baseURL,localURL);
  assert.equal(reopened.forWorker().apiKey,'another-fake-secret');
  assert.deepEqual(reopened.snapshot().profiles.map(profile=>profile.name),['First','Second']);
  assert.ok(!fs.readFileSync(file).includes(Buffer.from('another-fake-secret')));
- assert.equal(reopened.call('save',{id:second,name:'Renamed',...fixture(),model:'another-model',apiKey:''}).ok,true);
+ assert.equal(reopened.call('save',{id:second,name:'Renamed',...fixture(),baseURL:localURL,model:'another-model',apiKey:''}).ok,true);
  assert.equal(reopened.forWorker().apiKey,'another-fake-secret');
  assert.equal(reopened.call('save',{id:second,name:'Other host',...fixture(),baseURL:'https://different.invalid',apiKey:''}).ok,false);
- assert.equal(reopened.forWorker().baseURL,'https://model.invalid/v1');
+ assert.equal(reopened.forWorker().baseURL,localURL);
  assert.equal(reopened.call('remove',{id:second}).ok,true);
  assert.deepEqual(open().snapshot().profiles.map(profile=>profile.name),['First']);
 });

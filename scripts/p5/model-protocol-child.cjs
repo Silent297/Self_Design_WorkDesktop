@@ -31,7 +31,7 @@ const wait=async fn=>{const end=Date.now()+10000;while(!fn()){if(Date.now()>end)
     assert.equal(core.snapshot().lastMessage.text, '模型收到合成学期');
     results.push('official-tool-result-reaches-model');
   } else {
-    await send('[hello]','normal');assert.equal(core.snapshot().lastMessage.text,'测试回答 📘');results.push('official-TLS-SSE-and-memory-key');
+    await send('[hello]','normal');assert.equal(core.snapshot().lastMessage.text,'测试回答 📘');results.push(baseURL.startsWith('http:')?'official-loopback-HTTP-SSE-and-memory-key':'official-TLS-SSE-and-memory-key');
     await send('[guard]','guard');assert.equal(runtime.stats.toolBodies,0);assert.ok(runtime.stats.blockedTools>0);results.push('official-tool-loop-denied');
     await core.send({requestId:'slow',text:'[slow]'});await wait(()=>core.snapshot().liveText.length>0);await core.cancel();await wait(()=>core.snapshot().run==='aborted');results.push('official-stream-abort');
     await send('[error]','error');assert.equal(core.snapshot().run,'failed');results.push('HTTP-error-terminal');
