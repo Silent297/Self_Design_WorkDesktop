@@ -174,7 +174,8 @@ async function bootOfficial({ root, nonce, sessionId, modelConfig, validationPro
     ctx.tools.guard(execution => { if (allowedNames.has(execution.name)) return undefined; stats.blockedTools++; return 'Workbench denies tools outside the fixed allowlist'; });
     for (const definition of tools) ctx.tools.register({
       name: definition.name, description: definition.description, parameters: definition.parameters,
-      output: { ...definition.output, render: definition.output.render || (() => []) },
+      // The SDK builds its model-facing tool message from these content blocks.
+      output: { ...definition.output, render: definition.output.render ?? ((_input, value) => [{ type: 'text', text: JSON.stringify(value) }]) },
       async execute(input, execution) { try { validateToolInput(definition, input); stats.toolBodies++; return await toolExecutor(definition.name, input, execution); } catch (error) { stats.toolErrors++; throw error; } },
     });
     const schemas = ctx.tools.schemas();

@@ -2,6 +2,13 @@
 
 > 项目：Self_Design_WorkDesktop | 更新：2026-11-28 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）、T0113（P6-04）
 
+## 2026-11-28 已授权学期的模型读取（T0131）
+
+- [x] 2026-11-28 by codex：使用独立合成学期复现。学期授权生效，`time_read_semester` 和 `time_read_todos` 执行成功，但 DSH SDK 的工具输出渲染器返回空内容，模型收到的工具消息没有查询结果。见[修复前真实模型复现](_work/p5/live-semester-vOmUal/summary.json)。
+- [x] 2026-11-28 by codex：按 SDK 的 `render(input, result)` 接口将业务工具返回的受限结果序列化为文本块。保留原有学期范围、审批和撤销权限。用 `qwen3.8-flash-next` 复测，模型在同一轮从工具结果读出合成学期名和待办名。见[真实模型复测](_work/p5/live-semester-ncyGyZ/summary.json)和[回环模型请求回归](_work/p5/model-protocol-1795860707541-27e291f1/summary.json)。
+- [x] 2026-11-28 by codex：业务授权与模型网络相关测试 23/23 通过。扫描本轮复测档案和证据共 87 个文件，未发现明文测试凭据。
+- [x] 2026-11-28 by codex：用户指定后续真实模型测试默认使用 `https://api.llm.ustc.edu.cn/v1` 的 `qwen3.8-flash-next`。本机测试配置 `_work/local-test-model/ustc.json` 由 Git 忽略，API 密钥通过 Windows 当前用户 DPAPI 加密保存。此次验证使用合成业务数据及隔离档案，开发版已修复，安装包待后续更新。
+
 ## 2026-11-28 Agent 试用反馈（T0130）
 
 - [x] 模型配置支持多个命名配置及选择、编辑和删除，重启恢复上次选择。配置由系统加密保存在本机。切换模型需先断开当前连接。
