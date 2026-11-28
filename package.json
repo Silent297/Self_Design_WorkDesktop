@@ -68,7 +68,8 @@
       "output": "_work/p2/build-final2"
     },
     "win": {
-      "signAndEditExecutable": false
+      "icon": "src/main/assets/workdesktop-icon.png",
+      "signExecutable": false
     },
     "npmRebuild": false
   }

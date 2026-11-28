@@ -53,6 +53,7 @@ function createWindow() {
     height: 800,
     minWidth: 820,
     minHeight: 600,
+    icon: path.join(__dirname, 'assets', 'workdesktop-icon.png'),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'preload.cjs'),
