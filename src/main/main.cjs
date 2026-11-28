@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path'), { randomUUID } = require('node:crypto');
 const { hash: scopeHash } = require('./agent/host-storage.cjs');
@@ -108,7 +108,9 @@ function createWindow() {
   const agent=require('./agent/desktop-agent.cjs').createDesktopAgent({changed:data=>{if(!win.isDestroyed())win.webContents.send('agent:changed',data);}});
   const ownedAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-synthetic-validation'),toolBroker:syntheticTools,changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
   const closeGate=require('./agent/close-gate.cjs').createCloseGate({close:()=>Promise.all([ownedAgent.close(),realAgent.close()]),finished:()=>{if(!win.isDestroyed())win.destroy();},failed:()=>{if(!win.isDestroyed())dialog.showMessageBoxSync(win,{type:'error',message:'会话宿主未能关闭，窗口已保留。请重试关闭并保留当前记录。'});}});
-  const modelConfig=require('./agent/model-config.cjs').createModelConfig();
+  const modelConfigStore = require('./agent/model-config-storage.cjs').createModelConfigStorage(
+    path.join(app.getPath('userData'), 'agent-model-config.sqlite'), safeStorage);
+  const modelConfig = require('./agent/model-config.cjs').createModelConfig({ store: modelConfigStore });
   const realAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-real-chat'),mode:'real-chat',toolBroker:realTools,getModelConfig:()=>modelConfig.forWorker(),changed:data=>{if(!win.isDestroyed())win.webContents.send('real-agent:changed',data);}});
   const sameRecoveryBoundary=(a,b)=>!!a&&!!b&&['hostId','sessionId','mode','scope','digest','revision','eventState','journalDigest'].every(key=>a[key]===b[key]);
   const recoveryGrants=new Map();
@@ -175,7 +177,7 @@ function createWindow() {
     if(method!=='status'&&['connecting','connected','closing'].includes(realAgent.snapshot().phase))return {ok:false,error:{code:'SERVICE_BUSY'}};
     return modelConfig.call(method,input);
   });
-  win.on('closed',()=>modelConfig.call('clear'));
+  win.on('closed', () => modelConfig.dispose());
   ipcMain.handle('owned-agent:call',async(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED'}};
     if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING'}};

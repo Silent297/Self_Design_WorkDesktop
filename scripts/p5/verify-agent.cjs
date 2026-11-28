@@ -10,7 +10,7 @@ sourceFiles.push('src/main/agent/approval-controller.cjs','tests/p5/approval.tes
 sourceFiles.push('src/main/agent/owned-desktop.cjs','tests/p5/owned-desktop.test.cjs');
 sourceFiles.push('src/main/agent/recent-messages.cjs','tests/p5/recent.test.cjs');
 sourceFiles.push('src/main/agent/close-gate.cjs','tests/p5/close.test.cjs');
-sourceFiles.push('src/main/agent/model-config.cjs','tests/p5/model-config.test.cjs');
+sourceFiles.push('src/main/agent/model-config.cjs','src/main/agent/model-config-storage.cjs','tests/p5/model-config.test.cjs');
 sourceFiles.push('src/main/agent/model-network.cjs','src/main/agent/runtime-secret.cjs','tests/p5/real-model.test.cjs');
 sourceFiles.push('src/main/agent/session-catalog.cjs','src/main/agent/session-desktop.cjs','tests/p5/session-catalog.test.cjs','tests/p5/session-desktop.test.cjs');
 sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs','history-window.cjs','recovery-summary.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs','tests/p5/history.test.cjs','tests/p5/recovery.test.cjs');
@@ -86,7 +86,7 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:180000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 185\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 187\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
@@ -240,8 +240,8 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'owned-history-ui.png'),Buffer.from(png,'base64'),{flag:'wx'});
    await synthetic.locator('[data-owned="disconnect"]').click();await synthetic.locator('.owned-status').filter({hasText:' · disconnected · '}).waitFor();
   });
-  await check('model-config-memory-only-save-clear-and-real-mode-IPC-boundary',async()=>{
-   await selectMode('real');await page.locator('[data-model-open]').click();await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://model.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('fake-test-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();assert.equal(await page.getByLabel('模型 API 密钥',{exact:true}).inputValue(),'');
+  await check('model-config-save-remove-and-real-mode-IPC-boundary',async()=>{
+   await selectMode('real');await page.locator('[data-model-open]').click();await page.getByLabel('显示名称',{exact:true}).fill('测试模型');await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://model.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('fake-test-secret');await page.getByRole('button',{name:'保存模型',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'模型已保存'}).waitFor();assert.equal(await page.getByLabel('模型 API 密钥',{exact:true}).inputValue(),'');
    const r=await page.evaluate(()=>window.workbench.modelConfig('status'));assert.equal(r.data.configured,true);assert.ok(!JSON.stringify(r).includes('fake-test-secret'));assert.equal((await page.evaluate(()=>window.workbench.modelConfig('forWorker'))).ok,false);
    await page.locator('[data-model-close]').click();
    try{await page.waitForFunction(()=>!document.querySelector('dialog[open]')&&!document.querySelector('.model-config-dialog'),null,{timeout:3000});}
@@ -254,7 +254,7 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    const mode=await page.evaluate(()=>window.workbench.realAgent('status'));assert.equal(mode.data.mode,'real-chat');assert.ok(!JSON.stringify(mode).includes('fake-test-secret'));assert.equal((await page.evaluate(()=>window.workbench.modelConfig('clear'))).error.code,'SERVICE_BUSY');
    const foreign=await page.evaluate(()=>window.workbench.realAgent('selectSession',{sessionId:'session-one'}));assert.equal(foreign.error.code,'INVALID_SESSION');
    await real.locator('[data-owned="disconnect"]').click();await real.locator('.owned-status').filter({hasText:'disconnected'}).waitFor();await page.locator('[data-model-open]').click();
-   await page.locator('[data-model-clear]').click();await page.locator('.model-config-status').filter({hasText:'尚未配置'}).waitFor();await page.locator('[data-model-close]').click();
+   await page.locator('[data-model-clear]').click();await page.locator('[data-model-clear]').click();await page.locator('.model-config-status').filter({hasText:'尚未配置'}).waitFor();await page.locator('[data-model-close]').click();
    await page.waitForFunction(()=>!document.querySelector('dialog[open]')&&!document.querySelector('.model-config-dialog'),null,{timeout:3000});
    assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);
    const denied=await app.evaluate(({ipcMain,BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return ipcMain._invokeHandlers.get('model-config:call')({sender:w.webContents,senderFrame:{url:w.webContents.getURL()}},'status');});assert.equal(denied.error.code,'PERMISSION_DENIED');
@@ -300,7 +300,7 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'narrow-307x150.png'),Buffer.from(png,'base64'),{flag:'wx'});
    await selectMode('real');const configOpen=real.locator('[data-model-open]');await configOpen.scrollIntoViewIfNeeded();assert.equal(await configOpen.isVisible(),true);const configBox=await configOpen.boundingBox();assert.ok(configBox.y>=panel.y-1&&configBox.y+configBox.height<=panel.y+panel.height+1,JSON.stringify({configBox,panel}));
    await configOpen.click();await page.locator('dialog[open]').waitFor();assert.equal(await page.locator('.model-config-dialog').count(),1);
-   await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://narrow.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('narrow-test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('narrow-fake-secret');await page.getByRole('button',{name:'保存到本次进程',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'已在内存保存'}).waitFor();
+   await page.getByLabel('显示名称',{exact:true}).fill('小窗口测试模型');await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://narrow.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('narrow-test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('narrow-fake-secret');await page.getByRole('button',{name:'保存模型',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'模型已保存'}).waitFor();
    await page.locator('[data-model-close]').click();await page.waitForFunction(()=>!document.querySelector('dialog[open]')&&!document.querySelector('.model-config-dialog'),null,{timeout:3000});assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);await selectMode('synthetic');
    await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setMinimumSize(320,400);w.setContentSize(390,800);w.webContents.setZoomFactor(1);});await page.waitForTimeout(250);
    await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();await page.waitForTimeout(200);
@@ -717,11 +717,13 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    await waitState(async()=>{const r=await window.workbench.realAgent('status');return r.data.phase==='connected'&&r.data.selectedSessionId;});
    await selectMode('real');
    await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]});});
+   await real.locator('[data-owned="openTools"]').click();
    await real.locator('[data-owned="authorizeTools"]').scrollIntoViewIfNeeded();await real.locator('[data-owned="authorizeTools"]').click();
    await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'real-chat'});return r.ok&&r.data.granted;});
    assert.ok((await real.locator('.owned-auth-status').textContent()).includes('已授权'));
    await real.locator('[data-owned="revokeTools"]').click();
    await waitState(async()=>{const r=await window.workbench.businessTools('status',{mode:'real-chat'});return r.ok&&r.data.granted===false;});
+   await real.locator('[data-owned="closeTools"]').click();
    await real.locator('[data-owned="disconnect"]').click();await page.evaluate(()=>window.workbench.modelConfig('clear'));
   });
   await check('only-cold-safe-methods-and-no-renderer-error',async()=>{assert.ok(host.requests.every(x=>['session/list','session/projections','session/page'].includes(x.method)));assert.deepEqual(errors,[]);});

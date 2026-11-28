@@ -10,7 +10,7 @@ export function mountAgent(panel) {
     <button data-agent-mode="synthetic" data-owned-open aria-controls="agent-synthetic-view">合成验证</button>
     </div><p class="agent-background" role="status"></p><div class="agent-views"></div>`;
   const views = new Map(), states = new Map();
-  let selected = 'real';
+  let selected = 'real', modelControls;
   const background = panel.querySelector('.agent-background');
   function renderBackground() {
     const labels = {real:'模型对话',synthetic:'合成验证'};
@@ -24,7 +24,11 @@ export function mountAgent(panel) {
     view.setAttribute('aria-label', {real:'工作台模型对话',gateway:'外部 DSH 只读浏览',synthetic:'合成会话验证'}[mode]);
     panel.querySelector('.agent-views').append(view); views.set(mode,view);
     if (mode === 'gateway') mountGatewayAgent(view);
-    else mountOwnedAgent(view,{real:mode === 'real',changed:state=>{states.set(mode,state);renderBackground();}});
+    else mountOwnedAgent(view, { real: mode === 'real', changed: state => {
+      states.set(mode, state);
+      if (mode === 'real') modelControls?.setPhase(state?.phase);
+      renderBackground();
+    } });
   }
   function select(mode) {
     selected = mode;
@@ -36,6 +40,7 @@ export function mountAgent(panel) {
     const mode = e.target.closest('[data-agent-mode]')?.dataset.agentMode;
     if (views.has(mode)) select(mode);
   });
-  mountModelConfig(panel);
+  modelControls = mountModelConfig(panel);
+  modelControls.setPhase(states.get('real')?.phase);
   select(selected);
 }
