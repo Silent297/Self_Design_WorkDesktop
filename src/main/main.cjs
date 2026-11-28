@@ -188,6 +188,7 @@ function createWindow() {
   win.on('closed',()=>{void ownedAgent.close().catch(()=>{});});
   ipcMain.handle('agent:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};
+    if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING',message:'工作台正在关闭'}};
     return agent.call(method,input);
   });
   ipcMain.handle('notes:call',(event,method,input)=>{

@@ -1,0 +1,4 @@
+- insert:
+    - id: workdesktop-bridge
+      name: ./bridge.mjs
+      disabled: true

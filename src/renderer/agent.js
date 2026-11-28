@@ -6,7 +6,7 @@ export function mountAgent(panel) {
   panel.classList.add('agent-body');
   panel.innerHTML = `<div class="agent-mode-tools agent-tools" role="group" aria-label="Agent 模式">
     <button data-agent-mode="real" data-real-open aria-controls="agent-real-view">模型对话</button>
-    <button data-agent-mode="gateway" aria-controls="agent-gateway-view">外部 DSH（只读）</button>
+    <button data-agent-mode="gateway" aria-controls="agent-gateway-view">外部 DSH</button>
     <button data-agent-mode="synthetic" data-owned-open aria-controls="agent-synthetic-view">合成验证</button>
     </div><p class="agent-background" role="status"></p><div class="agent-views"></div>`;
   const views = new Map(), states = new Map();
@@ -21,7 +21,7 @@ export function mountAgent(panel) {
   for (const mode of ['real','gateway','synthetic']) {
     const view = document.createElement('section');
     view.id = `agent-${mode}-view`; view.dataset.agentView = mode; view.className = 'agent-view';
-    view.setAttribute('aria-label', {real:'工作台模型对话',gateway:'外部 DSH 只读浏览',synthetic:'合成会话验证'}[mode]);
+    view.setAttribute('aria-label', {real:'工作台模型对话',gateway:'外部 DSH 会话',synthetic:'合成会话验证'}[mode]);
     panel.querySelector('.agent-views').append(view); views.set(mode,view);
     if (mode === 'gateway') mountGatewayAgent(view);
     else mountOwnedAgent(view, { real: mode === 'real', changed: state => {

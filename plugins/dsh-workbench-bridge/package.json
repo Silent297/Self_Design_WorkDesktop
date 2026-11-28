@@ -1,0 +1,11 @@
+{
+  "name": "@selfdesign/dsh-workbench-bridge",
+  "version": "0.1.0",
+  "type": "module",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": ["bridge.mjs", "cordis.patch.yml", "request-journal.mjs"]
+}
