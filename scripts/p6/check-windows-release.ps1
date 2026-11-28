@@ -8,9 +8,11 @@ $metadata = Get-Content -LiteralPath (Join-Path $root 'source.json') -Raw | Conv
 $setupName = "SelfDesignWorkDesktop-$($metadata.version)-windows-x64-setup.exe"
 $asset = $metadata.assets | Where-Object name -eq $setupName
 if (!$asset -or !$metadata.commit) { throw 'Expected a release build bound to a commit.' }
+$package = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../package.json') -Raw | ConvertFrom-Json
+$shortcutName = $package.build.nsis.shortcutName
 $target = Join-Path $env:LOCALAPPDATA 'Programs/SelfDesignWorkDesktop'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) '学习工作台.lnk'
-$guid = '3dd5a38e-3cb0-5987-92d8-bdf1f69805bf'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$shortcutName.lnk"
+$guid = $package.build.nsis.guid
 $installKey = "HKCU:/Software/$guid"
 $uninstallKey = "HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/$guid"
 $uninstaller = Join-Path $target 'Uninstall SelfDesignWorkDesktop.exe'
@@ -52,15 +54,21 @@ $installed = $false
 try {
   Run $setup "/S /currentuser /D=$target"
   $installed = $true
+  $registration = Get-ItemProperty -LiteralPath $installKey
   if ((Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion -ne $metadata.version -or
-      (Get-ItemProperty -LiteralPath $installKey).InstallLocation -ne $target) { throw 'Installer registration does not match.' }
+      $registration.InstallLocation -ne $target) { throw 'Installer registration does not match.' }
   foreach ($file in 'SelfDesignWorkDesktop.exe','resources/app.asar') {
     if ((Sha (Join-Path $target $file)) -ne (Sha (Join-Path $root "win-unpacked/$file"))) { throw "Installed bytes differ: $file" }
   }
   $notices = Join-Path $target 'resources/THIRD_PARTY_NOTICES.txt'
   if ((Sha $notices) -ne (Sha (Join-Path $root 'win-unpacked/resources/THIRD_PARTY_NOTICES.txt'))) { throw 'Third-party notices differ.' }
-  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-  if (!(Test-Path -LiteralPath $shortcut) -or $link.TargetPath -ne $exe -or $link.Arguments) { throw 'Start menu shortcut is missing or invalid.' }
+  $exists = Test-Path -LiteralPath $shortcut -PathType Leaf
+  $link = if ($exists) { (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut) }
+  $result.shortcut = [ordered]@{ expectedName=$shortcutName; registeredName=$registration.ShortcutName;
+    exists=$exists; targetMatches=($link.TargetPath -eq $exe); hasArguments=[bool]$link.Arguments }
+  if ($registration.ShortcutName -ne $shortcutName -or !$exists -or !$result.shortcut.targetMatches -or $result.shortcut.hasArguments) {
+    throw ('Start menu shortcut is missing or invalid: ' + ($result.shortcut | ConvertTo-Json -Compress))
+  }
   $smoke = Join-Path $scratch 'smoke.json'
   $profile = Join-Path $scratch 'profile'
   Run $exe '' @{ P2_SMOKE_OUT=$smoke; P3_USER_DATA=$profile; DSH_HOME=(Join-Path $scratch 'empty-dsh') }

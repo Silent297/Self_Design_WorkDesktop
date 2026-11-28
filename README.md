@@ -5,12 +5,12 @@
 ## 安装与使用
 
 1. 下载发布页中的 `SelfDesignWorkDesktop-<版本>-windows-x64-setup.exe` 和 `SHA256SUMS.txt`。可在 PowerShell 中用 `Get-FileHash -Algorithm SHA256 -LiteralPath <安装包路径>` 核对。当前预览安装包未签名。
-2. 运行安装器，完成当前用户安装。在 Windows 开始菜单搜索 **学习工作台**。
+2. 运行安装器，完成当前用户安装。在 Windows 开始菜单搜索 **SelfDesign WorkDesktop**。
 3. 在「日程」里新建学期并设置首周周一，再添加课程和待办。在「笔记」里选择自己的 Markdown 文件夹。
 
 日程、待办和本机笔记可离线使用。日程数据可从工作台的导出入口备份。覆盖导入前请查看预览，并保留应用生成的备份。卸载应用会保留用户数据和原笔记文件。
 
-从 `validation.5` 试用版切换时，先退出旧应用，再安装新版并从「学习工作台」启动。两个版本使用同一用户资料目录，请一次只打开一个版本。
+从 `validation.5` 试用版切换时，先退出旧应用，再安装新版并从 **SelfDesign WorkDesktop** 启动。两个版本使用同一用户资料目录，请一次只打开一个版本。
 
 ## Agent 预览
 

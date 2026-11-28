@@ -81,7 +81,7 @@
       "allowElevation": false,
       "createDesktopShortcut": false,
       "createStartMenuShortcut": true,
-      "shortcutName": "学习工作台",
+      "shortcutName": "SelfDesign WorkDesktop",
       "runAfterFinish": false,
       "deleteAppDataOnUninstall": false,
       "artifactName": "SelfDesignWorkDesktop-${version}-windows-${arch}-setup.${ext}"
