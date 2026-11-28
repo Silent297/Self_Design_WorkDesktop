@@ -72,11 +72,15 @@ const results=[];let app;
   });
   await check('early-morning-range-remains-visible',async()=>{
    await command('todo-schedule');await page.getByLabel('日期',{exact:true}).fill(day);await page.getByLabel('开始时间',{exact:true}).fill('00:15');await page.getByLabel('结束时间',{exact:true}).fill('01:00');await save();await closed();
-   const early=page.locator('.calendar-block').filter({hasText:'00:15'});assert.ok(await early.evaluate(node=>parseFloat(node.style.top)>=0));
+   const early=page.locator('.calendar-block[title$="00:15–01:00"]');assert.ok(await early.evaluate(node=>parseFloat(node.style.top)>=0));
+   assert.equal((await early.textContent()).trim(),'合成学习任务修改');
+   assert.equal(await early.evaluate(node=>getComputedStyle(node).fontSize),'13px');
+   assert.equal(await early.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 224, 179)');
    await early.click();await command('schedule-delete');await save();await closed();
   });
   await check('course-create-update-and-completion',async()=>{
    await command('course-new');await page.getByLabel('课程名称',{exact:true}).fill('合成课程');await page.getByLabel('开始时间',{exact:true}).fill('08:00');await page.getByLabel('结束时间',{exact:true}).fill('09:00');await save();await closed();
+   assert.equal(await page.locator('.calendar-block.course').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(249, 238, 194)');
    await page.locator('.calendar-block.course').click();await page.getByLabel('课程名称',{exact:true}).fill('合成课程修改');await save();await closed();
    await page.locator('.calendar-block.course').click();await command('course-complete');await closed();await page.waitForSelector('.calendar-block.done');
   });

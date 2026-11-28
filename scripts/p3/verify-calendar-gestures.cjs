@@ -71,7 +71,7 @@ const results=[],errors=[];let app,page,currentCheck;
   });
   await check('drag-conflict-shows-preview-and-does-not-write',async()=>{
    const before=(await read()).state.revision,block=page.locator(`.calendar-block[data-id="${movingId}"]`);
-   await block.locator('small').filter({hasText:'11:30–12:30'}).waitFor();
+   await page.waitForFunction(id=>document.querySelector(`.calendar-block[data-id="${id}"]`)?.title.endsWith('11:30–12:30'),movingId);
    await block.scrollIntoViewIfNeeded();const box=await block.boundingBox(),target=await point(1,541,false);
    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(target.x,target.y,{steps:10});await page.locator('.calendar-selection.conflict').waitFor();await page.screenshot({path:path.join(runDir,'conflict-preview.png')});await page.mouse.up();await page.locator('.time-notice').filter({hasText:'CONFLICT'}).waitFor();assert.equal((await read()).state.revision,before);
   });
