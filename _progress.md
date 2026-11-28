@@ -2,13 +2,18 @@
 
 > 项目：Self_Design_WorkDesktop | 更新：2026-11-28 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）、T0113（P6-04）
 
+## 2026-11-28 发布 v0.1.0（T0137）
+
+- [x] 2026-11-28 by codex：公开发布 [v0.1.0 Windows x64 预览版](https://github.com/Silent297/Self_Design_WorkDesktop/releases/tag/v0.1.0)，标签指向独立验收提交 `6699826`。安装器、选装桥接插件、校验值、源码清单和验收回执均核对 GitHub 端大小及 SHA-256。
+- [x] 2026-11-28 by codex：在 `README.md` 补齐首版下载和校验入口、开始菜单启动、旧试用版升级、日程与笔记入门、模型配置和 DSH 连接说明。
+
 ## 2026-11-28 首版发布准备（T0136）
 
 - [x] 2026-11-28 by codex：`0.1.0` NSIS 使用正式的 `SelfDesignWorkDesktop` 安装身份，当前用户安装自动创建「学习工作台」入口。构建脚本生成同次安装器、选装桥接插件、SHA-256 和 Git 提交清单。新增用户说明、发布说明草稿和需要包含的第三方许可声明。
 - [x] 2026-11-28 by codex：模型对话可检测常见 DSH 安装路径，也可用原生文件选择器保存自定义路径。启动前核对兼容版 EXE 和 ASAR。在已装候选里通过缺失 DSH 时本地业务可用、拒绝不匹配文件、换目录选择实际 DSH、重启后合成对话等验证。
 - [x] 2026-11-28 by codex：本机独立首装、开始菜单快捷方式、已装应用、重装及卸载通过。合成学期和待办重启可见，实际保存独立 Markdown 文件，重装与卸载前后合成文件字节一致。验证未替换 `validation.5`。见[实装验证](_work/releases/v0.1.0-775Kbr/install-check/result.json)和[应用回执](_work/releases/v0.1.0-775Kbr/install-check/installed-app.json)。
 - [x] 2026-11-28 by codex：P2 至 P5 串行回归 459/459 通过。首轮并行打包时 Agent 关闭有一项超时，定向和全套复跑通过。NSIS 首轮临时卸载器退出 2，补齐构建进程环境后成功。见[全套测试日志](_work/releases/first-release-regression.log)。
-- [ ] 独立 Windows 的安装、打包启动和卸载需有同提交回执。已准备 `Windows release check`，用户已授权推送测试分支触发验收。
+- [x] 2026-11-28 by codex：`6699826` 的候选在无 DSH 的独立 Windows 环境通过首装、开始菜单、打包启动、Markdown/SQLite 与卸载清理。回执中的安装包 SHA-256 与下载文件一致。[独立 Windows 验收](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/46150996520)
 - [x] 2026-11-28 by codex：独立 Windows 首次构建确认 Electron 45 的 npm 包安装成功后仍缺少 `dist`。发布脚本现在在缺少二进制时调用锁定版本的 Electron 安装器，验收步骤输出提交、安装包哈希和验收回执。[首次独立运行](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/46146825804)
 - [x] 2026-11-28 by codex：独立环境已通过构建、安装登记与已装字节核对，快捷方式校验发现不同环境的结果不一致。统一采用现有产品名 **SelfDesign WorkDesktop** 作为开始菜单快捷方式名，并在验收中核对文件、注册名和实际目标。[第二轮独立运行](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/46148465156)
 - [x] 2026-11-28 by codex：独立复验通过开始菜单、打包启动和冒烟。旧脚本在安装目录消失后检查到快捷方式仍在。验收改为用临时副本和 `_?=` 等待实际卸载进程，并要求目录、快捷方式和两条安装登记全部清除。[第三轮独立运行](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/46149727305)
