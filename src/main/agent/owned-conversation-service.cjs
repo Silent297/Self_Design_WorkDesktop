@@ -6,6 +6,7 @@ const { createControlledConversation } = require('./controlled-conversation.cjs'
 const { journalDigest } = require('./recovery-summary.cjs');
 const error = code => ({ ok: false, error: { code } });
 const noncePattern = /^[a-f0-9-]{36}$/;
+const runtimeErrors = new Set(['DSH_RUNTIME_NOT_FOUND', 'DSH_RUNTIME_UNSUPPORTED', 'DSH_RUNTIME_SETTINGS']);
 function createOwnedConversationService({ root, changed = () => {}, startHost = startOwnedHost, mode = 'synthetic-validation', getModelConfig, scopedRoot = false, toolBroker = null }) {
   root = path.resolve(root);
   let host, core, starting, closing, streamedRequest, recoverySummary = null, inspectingRecovery = false;
@@ -116,7 +117,7 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
           phase = 'connected'; publish(); return { ok: true, data: snapshot() };
         } catch (e) {
           await cleanup();
-          lastError = e?.code === 'HOST_RECOVERY_REQUIRED' ? 'HOST_RECOVERY_REQUIRED' : 'HOST_CONNECTION_FAILED';
+          lastError = e?.code === 'HOST_RECOVERY_REQUIRED' || runtimeErrors.has(e?.code) ? e.code : 'HOST_CONNECTION_FAILED';
           phase = lastError === 'HOST_RECOVERY_REQUIRED' ? 'recovery-required' : 'disconnected';
           publish(); return error(lastError);
         } finally { starting = undefined; }

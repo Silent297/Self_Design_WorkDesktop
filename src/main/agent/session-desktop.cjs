@@ -9,7 +9,7 @@ const codes = new Set(['INVALID_REQUEST','INVALID_SESSION','INVALID_MODEL_CONFIG
   'HOST_STORAGE_UNSAFE','HOST_STORAGE_CORRUPT','HOST_STORAGE_UNMANAGED','MODEL_CONFIG_CHANGED',
   'RECOVERY_NOT_FOUND','RECOVERY_LIMIT','RECOVERY_CHANGED','RECOVERY_CORRUPT','RECOVERY_PENDING','RECOVERY_NOT_NEEDED',
   'RECOVERY_FAILED','REQUEST_ABANDONED']);
-function createSessionDesktop({ root, mode = 'synthetic-validation', getModelConfig, changed = () => {}, desktopFactory = createOwnedDesktop, toolBroker = null }) {
+function createSessionDesktop({ root, mode = 'synthetic-validation', getModelConfig, changed = () => {}, desktopFactory = createOwnedDesktop, startHost, toolBroker = null }) {
   root = path.resolve(root);
   let current, catalog, scope, selected = null, list = [], transition, closing, epoch = 0, lastError = null;
   const scopeMatches = () => { try { if (mode !== 'real-chat') return true; const { apiKey, ...route } = validate(getModelConfig?.()); return scope === hash(JSON.stringify(route)); } catch { return false; } };
@@ -27,7 +27,7 @@ function createSessionDesktop({ root, mode = 'synthetic-validation', getModelCon
     if (closing) return error('SERVICE_CLOSING');
     if (!scopeMatches()) throw Object.assign(Error('MODEL_CONFIG_CHANGED'), { code: 'MODEL_CONFIG_CHANGED' });
     selected = id;
-    current = desktopFactory({ root: target, mode, getModelConfig, scopedRoot: true, toolBroker,
+    current = desktopFactory({ root: target, mode, getModelConfig, scopedRoot: true, startHost, toolBroker,
       changed: () => { if (generation === epoch) publish(); } });
     const result = await current.call('connect', { mode });
     return result;

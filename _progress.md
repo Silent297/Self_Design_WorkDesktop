@@ -2,6 +2,14 @@
 
 > 项目：Self_Design_WorkDesktop | 更新：2026-11-28 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）、T0113（P6-04）
 
+## 2026-11-28 首版发布准备（T0136）
+
+- [x] 2026-11-28 by codex：`0.1.0` NSIS 使用正式的 `SelfDesignWorkDesktop` 安装身份，当前用户安装自动创建「学习工作台」入口。构建脚本生成同次安装器、选装桥接插件、SHA-256 和 Git 提交清单。新增用户说明、发布说明草稿和需要包含的第三方许可声明。
+- [x] 2026-11-28 by codex：模型对话可检测常见 DSH 安装路径，也可用原生文件选择器保存自定义路径。启动前核对兼容版 EXE 和 ASAR。在已装候选里通过缺失 DSH 时本地业务可用、拒绝不匹配文件、换目录选择实际 DSH、重启后合成对话等验证。
+- [x] 2026-11-28 by codex：本机独立首装、开始菜单快捷方式、已装应用、重装及卸载通过。合成学期和待办重启可见，实际保存独立 Markdown 文件，重装与卸载前后合成文件字节一致。验证未替换 `validation.5`。见[实装验证](_work/releases/v0.1.0-775Kbr/install-check/result.json)和[应用回执](_work/releases/v0.1.0-775Kbr/install-check/installed-app.json)。
+- [x] 2026-11-28 by codex：P2 至 P5 串行回归 459/459 通过。首轮并行打包时 Agent 关闭有一项超时，定向和全套复跑通过。NSIS 首轮临时卸载器退出 2，补齐构建进程环境后成功。见[全套测试日志](_work/releases/first-release-regression.log)。
+- [ ] 独立 Windows 的安装、打包启动和卸载需有同提交回执。已准备 `Windows release check`，用户已授权推送测试分支触发验收。
+
 ## 2026-11-28 安装本机 DSH 桥接插件（T0135）
 
 - [x] 2026-11-28 by codex：用户授权安装。用 DSH Desktop 自带 CLI 离线安装 `@selfdesign/dsh-workbench-bridge@0.1.0`，已登记为 Desktop profile 的 bundle。本地归档保存在 profile 专用包目录，安装前备份了包清单、锁文件和存在的 workspace 配置。

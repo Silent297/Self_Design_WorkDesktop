@@ -15,6 +15,7 @@ if (fs.existsSync(dist)) {
 fs.mkdirSync(dist, { recursive: true });
 
 const result = await build({
+  absWorkingDir: root,
   entryPoints: [path.join(rendererDir, 'index.js')],
   bundle: true,
   outfile: path.join(dist, 'renderer.js'),
@@ -26,6 +27,25 @@ const result = await build({
   logLevel: 'info',
   metafile: true,
 });
+
+const bundledPackages = new Set();
+for (const input of Object.keys(result.metafile.inputs)) {
+  const parts = input.split(/[\\/]/);
+  const index = parts.lastIndexOf('node_modules');
+  if (index < 0) continue;
+  const count = parts[index + 1].startsWith('@') ? 3 : 2;
+  bundledPackages.add(path.join(root, ...parts.slice(0, index + count)));
+}
+const notices = [...bundledPackages].sort().map(directory => {
+  const { name, version } = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+  const files = fs.readdirSync(directory, { withFileTypes: true })
+    .filter(file => file.isFile() && /^(licen[cs]e|copying|notice)(?:[.-]|$)/i.test(file.name))
+    .map(file => file.name).sort();
+  if (!files.length) throw Error(`Missing bundled license for ${name}@${version}`);
+  const texts = files.map(file => `${file}\n${fs.readFileSync(path.join(directory, file), 'utf8').trim()}`);
+  return `${name}@${version}\n${texts.join('\n\n')}`;
+});
+fs.writeFileSync(path.join(dist, 'THIRD_PARTY_NOTICES.txt'), `Bundled renderer dependencies\n\n${notices.join('\n\n-----\n\n')}\n`);
 
 fs.copyFileSync(path.join(rendererDir, 'index.html'), path.join(dist, 'index.html'));
 fs.copyFileSync(path.join(rendererDir, 'styles.css'), path.join(dist, 'styles.css'));

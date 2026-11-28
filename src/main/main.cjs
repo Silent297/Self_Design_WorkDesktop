@@ -107,12 +107,38 @@ function createWindow() {
   const syntheticTools=createBusinessTools({getTime,getNotes:()=>notes.adapter,getScope:()=> 'synthetic',getServiceEpoch:()=>ownedAgent.snapshot().recoveryEpoch,receiptDirectory:path.join(app.getPath('userData'),'business-tool-receipts'),notify:event=>{if(!win.isDestroyed())win.webContents.send('business-tools:changed',event);}});
   const realTools=createBusinessTools({getTime,getNotes:()=>notes.adapter,getScope:toolScope,getServiceEpoch:()=>realAgent.snapshot().recoveryEpoch,receiptDirectory:path.join(app.getPath('userData'),'business-tool-receipts'),notify:event=>{if(!win.isDestroyed())win.webContents.send('business-tools:changed',event);}});
   const agent=require('./agent/desktop-agent.cjs').createDesktopAgent({changed:data=>{if(!win.isDestroyed())win.webContents.send('agent:changed',data);}});
-  const ownedAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-synthetic-validation'),toolBroker:syntheticTools,changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
+  const runtimeSettings = require('./agent/dsh-runtime.cjs').createRuntimeSettings(app.getPath('userData'));
+  const { startOwnedHost } = require('./agent/owned-host.cjs');
+  const startHost = options => startOwnedHost({ ...options, runtimeExecutable: runtimeSettings.read() });
+  const ownedAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-synthetic-validation'),toolBroker:syntheticTools,startHost,changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
   const closeGate=require('./agent/close-gate.cjs').createCloseGate({close:()=>Promise.all([ownedAgent.close(),realAgent.close()]),finished:()=>{if(!win.isDestroyed())win.destroy();},failed:()=>{if(!win.isDestroyed())dialog.showMessageBoxSync(win,{type:'error',message:'会话宿主未能关闭，窗口已保留。请重试关闭并保留当前记录。'});}});
   const modelConfigStore = require('./agent/model-config-storage.cjs').createModelConfigStorage(
     path.join(app.getPath('userData'), 'agent-model-config.sqlite'), safeStorage);
   const modelConfig = require('./agent/model-config.cjs').createModelConfig({ store: modelConfigStore });
-  const realAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-real-chat'),mode:'real-chat',toolBroker:realTools,getModelConfig:()=>modelConfig.forWorker(),changed:data=>{if(!win.isDestroyed())win.webContents.send('real-agent:changed',data);}});
+  const realAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-real-chat'),mode:'real-chat',toolBroker:realTools,startHost,getModelConfig:()=>modelConfig.forWorker(),changed:data=>{if(!win.isDestroyed())win.webContents.send('real-agent:changed',data);}});
+  const activeHost = () => [ownedAgent, realAgent].some(service => ['connecting','connected','closing'].includes(service.snapshot().phase));
+  let choosingRuntime = false;
+  ipcMain.handle('dsh-runtime:call', async (event, method) => {
+    const reject = code => ({ ok: false, error: { code } });
+    if (!allowed(event)) return reject('PERMISSION_DENIED');
+    if (closeGate.pending) return reject('SERVICE_CLOSING');
+    try {
+      if (method === 'status') return { ok: true, data: { executable: runtimeSettings.read() } };
+      if (method !== 'choose') return reject('INVALID_REQUEST');
+      if (choosingRuntime || activeHost()) return reject('SERVICE_BUSY');
+      choosingRuntime = true;
+      try {
+        const picked = await dialog.showOpenDialog(win, { title: '选择 DeepSeek Harness.exe', properties: ['openFile'],
+          filters: [{ name: 'Windows 应用程序', extensions: ['exe'] }] });
+        if (closeGate.pending || win.isDestroyed() || !allowed(event)) return reject('SERVICE_CLOSING');
+        if (picked.canceled) return { ok: true, data: { canceled: true } };
+        if (activeHost()) return reject('SERVICE_BUSY');
+        return { ok: true, data: { executable: runtimeSettings.save(picked.filePaths[0]) } };
+      } finally { choosingRuntime = false; }
+    } catch (error) {
+      return reject(['DSH_RUNTIME_NOT_FOUND','DSH_RUNTIME_UNSUPPORTED'].includes(error?.code) ? error.code : 'DSH_RUNTIME_SETTINGS');
+    }
+  });
   const sameRecoveryBoundary=(a,b)=>!!a&&!!b&&['hostId','sessionId','mode','scope','digest','revision','eventState','journalDigest'].every(key=>a[key]===b[key]);
   const recoveryGrants=new Map();
   const pruneGrants=()=>{for(const [nonce,grant] of recoveryGrants)if(grant.expires<=Date.now())recoveryGrants.delete(nonce);};

@@ -1,6 +1,6 @@
 // Runs only inside the owned DSH Electron/Node worker, never in the renderer.
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url');
-const INSTALL = 'D:\\DSHDesktop\\Official';
+const INSTALL = path.dirname(process.execPath);
 const installed = (name, file = 'lib/index.js') => import(pathToFileURL(path.join(INSTALL, 'resources/app.asar/dsh/node_modules/@deepseek-ai', name, file)).href);
 const { MAX_RECOVERY_EVENTS, MAX_RECOVERY_CHARS, summarize, requireRepair, journalDigest } = require('./recovery-summary.cjs');
 const { createRequestJournal } = require('./request-journal.cjs');

@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('workbench', {
   agent: (method,input) => ipcRenderer.invoke('agent:call',method,input),
   ownedAgent: (method,input) => ipcRenderer.invoke('owned-agent:call',method,input),
   modelConfig: (method,input) => ipcRenderer.invoke('model-config:call',method,input),
+  dshRuntime: method => ipcRenderer.invoke('dsh-runtime:call', method),
   realAgent: (method,input) => ipcRenderer.invoke('real-agent:call',method,input),
   businessTools: (method,input) => ipcRenderer.invoke('business-tools:call',method,input),
   onRealAgentChanged: listener => {

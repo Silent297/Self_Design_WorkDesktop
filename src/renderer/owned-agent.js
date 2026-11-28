@@ -2,6 +2,8 @@
 // synthetic-validation) is mounted once into its own view and hidden via the
 // mode switch, so drafts, subscriptions and in-flight streams survive layout
 // rendering. Connections are always explicit; status merely reads a snapshot.
+import { runtimeMessages } from './model-config.js';
+
 export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}) {
   const api = (method, input) => real ? window.workbench.realAgent(method, input) : window.workbench.ownedAgent(method, input);
   const toolApi = (method, input) => window.workbench.businessTools(method, { ...input, mode: real ? 'real-chat' : 'synthetic-validation' });
@@ -539,7 +541,7 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     busy = true; message = ''; render();
     try {
       const result = await api(method, input);
-      if (!result.ok) message = `操作未完成：${result.error.code}。草稿仍保留。`;
+      if (!result.ok) message = runtimeMessages[result.error.code] || `操作未完成：${result.error.code}。草稿仍保留。`;
       render(result.data);
       if (result.ok && ['connect', 'disconnect', 'selectSession'].includes(method)) await refreshBusiness();
       return result;

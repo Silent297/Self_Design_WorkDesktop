@@ -1,0 +1,89 @@
+param(
+  [Parameter(Mandatory)][string]$ArtifactDirectory,
+  [switch]$AllowLocalDSH
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath $ArtifactDirectory).Path
+$metadata = Get-Content -LiteralPath (Join-Path $root 'source.json') -Raw | ConvertFrom-Json
+$setupName = "SelfDesignWorkDesktop-$($metadata.version)-windows-x64-setup.exe"
+$asset = $metadata.assets | Where-Object name -eq $setupName
+if (!$asset -or !$metadata.commit) { throw 'Expected a release build bound to a commit.' }
+$target = Join-Path $env:LOCALAPPDATA 'Programs/SelfDesignWorkDesktop'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) '学习工作台.lnk'
+$guid = '3dd5a38e-3cb0-5987-92d8-bdf1f69805bf'
+$installKey = "HKCU:/Software/$guid"
+$uninstallKey = "HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/$guid"
+$uninstaller = Join-Path $target 'Uninstall SelfDesignWorkDesktop.exe'
+$exe = Join-Path $target 'SelfDesignWorkDesktop.exe'
+$dsh = @((Join-Path $env:LOCALAPPDATA 'Programs/DeepSeek Harness/DeepSeek Harness.exe'),
+  (Join-Path $env:ProgramFiles 'DeepSeek Harness/DeepSeek Harness.exe'), 'D:/DSHDesktop/Official/DeepSeek Harness.exe')
+$dshPresent = [bool]($dsh | Where-Object { Test-Path -LiteralPath $_ })
+if ($dshPresent -and !$AllowLocalDSH) { throw 'Use a clean Windows machine without a DSH runtime.' }
+
+function AssertAbsent() {
+  foreach ($item in $target,$shortcut,$installKey,$uninstallKey) {
+    if (Test-Path -LiteralPath $item) { throw "Release is already installed: $item" }
+  }
+}
+function Sha([string]$File) { (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Run([string]$File, [string]$Arguments, [hashtable]$Environment = @{}) {
+  $info = [Diagnostics.ProcessStartInfo]::new()
+  $info.FileName = $File
+  $info.Arguments = $Arguments
+  $info.WorkingDirectory = Split-Path -Parent $File
+  $info.UseShellExecute = $false
+  $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+  $info.Environment['TEMP'] = $scratch
+  $info.Environment['TMP'] = $scratch
+  foreach ($key in $Environment.Keys) { $info.Environment[$key] = $Environment[$key] }
+  $process = [Diagnostics.Process]::Start($info)
+  if (!$process.WaitForExit(90000)) { throw "Process is still running (PID $($process.Id))." }
+  if ($process.ExitCode -ne 0) { throw "$File exited with code $($process.ExitCode)." }
+}
+
+AssertAbsent
+$scratch = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName() + '-workdesktop-release')
+$null = New-Item -ItemType Directory -Path $scratch
+$setup = Join-Path $scratch $setupName
+[IO.File]::Copy((Join-Path $root $setupName), $setup, $false)
+if ((Sha $setup) -ne $asset.sha256) { throw 'Installer SHA-256 mismatch.' }
+$result = [ordered]@{ pass=$false; version=$metadata.version; commit=$metadata.commit; setupSHA256=$asset.sha256; dshPresent=$dshPresent }
+$installed = $false
+try {
+  Run $setup "/S /currentuser /D=$target"
+  $installed = $true
+  if ((Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion -ne $metadata.version -or
+      (Get-ItemProperty -LiteralPath $installKey).InstallLocation -ne $target) { throw 'Installer registration does not match.' }
+  foreach ($file in 'SelfDesignWorkDesktop.exe','resources/app.asar') {
+    if ((Sha (Join-Path $target $file)) -ne (Sha (Join-Path $root "win-unpacked/$file"))) { throw "Installed bytes differ: $file" }
+  }
+  $notices = Join-Path $target 'resources/THIRD_PARTY_NOTICES.txt'
+  if ((Sha $notices) -ne (Sha (Join-Path $root 'win-unpacked/resources/THIRD_PARTY_NOTICES.txt'))) { throw 'Third-party notices differ.' }
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+  if (!(Test-Path -LiteralPath $shortcut) -or $link.TargetPath -ne $exe -or $link.Arguments) { throw 'Start menu shortcut is missing or invalid.' }
+  $smoke = Join-Path $scratch 'smoke.json'
+  $profile = Join-Path $scratch 'profile'
+  Run $exe '' @{ P2_SMOKE_OUT=$smoke; P3_USER_DATA=$profile; DSH_HOME=(Join-Path $scratch 'empty-dsh') }
+  $verification = Get-Content -LiteralPath $smoke -Raw | ConvertFrom-Json
+  if (!$verification.pass -or $verification.mode -ne 'packaged' -or $verification.appVersion -ne $metadata.version) { throw 'Packaged app smoke test failed.' }
+  $result.app = $verification.smokes
+  Run $uninstaller '/S /currentuser'
+  $deadline = (Get-Date).AddSeconds(20)
+  while ((Test-Path -LiteralPath $target) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+  AssertAbsent
+  $installed = $false
+  $result.pass = $true
+} catch {
+  $result.error = $_.Exception.Message
+  throw
+} finally {
+  try {
+    if ($installed -and (Test-Path -LiteralPath $uninstaller) -and !(Get-Process -Name 'SelfDesignWorkDesktop' -ErrorAction SilentlyContinue)) {
+      Run $uninstaller '/S /currentuser'
+    }
+  } finally {
+    $destination = Join-Path $root ('windows-install-check-' + [DateTimeOffset]::Now.ToUnixTimeMilliseconds() + '.json')
+    $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $destination -Encoding utf8
+    Write-Output $destination
+  }
+}

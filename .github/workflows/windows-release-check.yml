@@ -1,0 +1,40 @@
+name: Windows release check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-release-check]
+
+permissions:
+  contents: read
+
+jobs:
+  clean-windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Build the release from the tested commit
+        run: npm run package:windows -- --release
+      - name: Install and smoke test without DSH
+        shell: pwsh
+        run: |
+          $release = Get-ChildItem -LiteralPath '_work/releases' -Directory | Select-Object -First 1
+          ./scripts/p6/check-windows-release.ps1 -ArtifactDirectory $release.FullName
+          "RELEASE_OUTPUT=$($release.FullName)" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ env.RELEASE_OUTPUT }}/*-setup.exe
+            ${{ env.RELEASE_OUTPUT }}/*.tgz
+            ${{ env.RELEASE_OUTPUT }}/SHA256SUMS.txt
+            ${{ env.RELEASE_OUTPUT }}/source.json
+            ${{ env.RELEASE_OUTPUT }}/windows-install-check-*.json

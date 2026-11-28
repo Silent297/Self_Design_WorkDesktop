@@ -1,8 +1,6 @@
-const fs = process.versions.electron ? require('original-fs') : require('node:fs');
 const path = require('node:path'), { fork } = require('node:child_process'), { randomUUID } = require('node:crypto');
-const { owner, directory, hash, fail } = require('./host-storage.cjs');
-const EXE = 'D:\\DSHDesktop\\Official\\DeepSeek Harness.exe';
-const ARCHIVE_SHA256 = 'e1b6f25fa937da98086c3e77af77aa14791105963c4d337a1c42179d232c6915';
+const { owner, directory, fail } = require('./host-storage.cjs');
+const { findRuntime } = require('./dsh-runtime.cjs');
 function workerPath(directoryName = __dirname) {
   const parts = directoryName.split(path.sep), index = parts.lastIndexOf('app.asar');
   if (index >= 0) parts[index] = 'app.asar.unpacked';
@@ -15,8 +13,8 @@ function environment(root) {
     USERPROFILE: path.join(root, 'user'), HOME: path.join(root, 'user'), APPDATA: path.join(root, 'appdata'), LOCALAPPDATA: path.join(root, 'local'),
     ELECTRON_RUN_AS_NODE: '1', DSH_HOME: path.join(root, 'home'), DSH_TELEMETRY_DISABLED: '1' };
 }
-function forkWorker(root, nonce, mode, recovery = '', expectedDigest = '', expectedJournalDigest = '') {
-  const child = fork(workerPath(), [root, nonce, mode, recovery, expectedDigest, expectedJournalDigest], { execPath: EXE, execArgv: [],
+function forkWorker(root, nonce, mode, recovery = '', expectedDigest = '', expectedJournalDigest = '', executable = findRuntime()) {
+  const child = fork(workerPath(), [root, nonce, mode, recovery, expectedDigest, expectedJournalDigest], { execPath: executable, execArgv: [],
     cwd: path.toNamespacedPath(root), env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   let finish;const exit=new Promise(resolve=>{finish=resolve;});
   child.once('close',finish);
@@ -26,7 +24,7 @@ function forkWorker(root, nonce, mode, recovery = '', expectedDigest = '', expec
   child.on('error', () => { if (!child.pid) { try { child.disconnect(); } catch {} finish(); } });
   return {child,exit};
 }
-async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000, recovery = null, expectedDigest = null, expectedJournalDigest = null, tools = [], toolExecutor = null, onClosed = null, onToolReply = null }) {
+async function startOwnedHost({ root, mode, modelConfig, runtimeExecutable = null, timeoutMs = 30000, recovery = null, expectedDigest = null, expectedJournalDigest = null, tools = [], toolExecutor = null, onClosed = null, onToolReply = null }) {
   if (process.platform !== 'win32' || !['synthetic-validation','real-chat'].includes(mode) || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) fail('INVALID_HOST');
   if (recovery !== null && !['inspect', 'repair'].includes(recovery)) fail('INVALID_RECOVERY');
   if (recovery === 'repair' && (!/^[a-f0-9]{64}$/.test(expectedDigest || '') || !/^[a-f0-9]{64}$/.test(expectedJournalDigest || ''))) fail('INVALID_RECOVERY');
@@ -34,8 +32,8 @@ async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000, reco
   if (recovery !== 'repair' && (expectedDigest !== null || expectedJournalDigest !== null)) fail('INVALID_RECOVERY');
   if(mode==='real-chat')modelConfig=require('./model-config.cjs').validate(modelConfig);
   else if(modelConfig!==undefined)fail('INVALID_HOST');
+  const executable = findRuntime(runtimeExecutable);
   root = path.resolve(root); const own = owner(root, true, mode), rootId = directory(root);
-  if (hash(fs.readFileSync(path.join(path.dirname(EXE), 'resources/app.asar'))) !== ARCHIVE_SHA256) fail('INSTALL_UNSUPPORTED');
   const nonce = randomUUID(), pending = new Map(), subscriptions = new Map(), toolControllers = new Map(), toolRequests = new Map();
   const observeToolReply = (request, reply) => {
     if (typeof onToolReply !== 'function') return;
@@ -47,7 +45,7 @@ async function startOwnedHost({ root, mode, modelConfig, timeoutMs = 30000, reco
       onToolReply(snapshot);
     } catch {}
   }; let ready = false, closed = false, stopping = false, recoverySummary = null;
-  const {child,exit} = forkWorker(root, nonce, mode, recovery || '', expectedDigest || '', expectedJournalDigest || '');
+  const {child,exit} = forkWorker(root, nonce, mode, recovery || '', expectedDigest || '', expectedJournalDigest || '', executable);
   function rejectAll() {
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' })); } pending.clear();
     for (const [id, entry] of toolControllers) { clearTimeout(entry.timer); entry.controller.abort(); toolControllers.delete(id); }

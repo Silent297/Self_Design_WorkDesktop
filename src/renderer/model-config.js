@@ -6,6 +6,11 @@ const errorMessages = {
   MODEL_CONFIG_CHANGED: '配置已在另一个窗口更新，请核对后重试。',
   SERVICE_BUSY: '断开当前模型后即可修改配置或切换模型。',
 };
+export const runtimeMessages = {
+  DSH_RUNTIME_NOT_FOUND: '找不到 DSH 运行时。请在模型配置中选择 DeepSeek Harness.exe。',
+  DSH_RUNTIME_UNSUPPORTED: '所选 DSH 版本不受支持。请使用兼容的 Windows x64 DSH 0.2.1-rc.5。',
+  DSH_RUNTIME_SETTINGS: '无法读取或保存 DSH 路径，请重新选择。',
+};
 const fields = ['name', 'baseURL', 'model', 'contextWindow', 'maxTokens'];
 
 export function mountModelConfig(panel) {
@@ -38,6 +43,8 @@ export function mountModelConfig(panel) {
     <p class="model-config-note">API 密钥由系统加密保存在本机。点击发送时，当前对话上下文会发给所选模型服务。</p>
     <p role="status" class="model-config-status"></p>
     <div class="model-config-actions"><button type="submit">保存模型</button><button type="button" data-model-clear>删除模型</button></div>
+    <p class="model-config-note" data-runtime-status role="status"></p>
+    <button type="button" data-runtime-choose>选择 DSH 运行时</button>
   </form>`;
   const form = dialog.querySelector('form');
   const edit = dialog.querySelector('[data-model-edit]');
@@ -46,6 +53,8 @@ export function mountModelConfig(panel) {
   const pickerStatus = real.querySelector('.owned-model-status');
   const remove = dialog.querySelector('[data-model-clear]');
   const submit = dialog.querySelector('[type=submit]');
+  const runtimeStatus = dialog.querySelector('[data-runtime-status]');
+  const runtimeButton = dialog.querySelector('[data-runtime-choose]');
   let snapshot = { profiles: [], activeId: null }, phase, editedId = '', pending = false, deleting = false;
 
   function options(select, emptyLabel, id) {
@@ -101,10 +110,23 @@ export function mountModelConfig(panel) {
       updateControls();
     }
   }
+  async function runtimeCall(method) {
+    runtimeButton.disabled = true;
+    try {
+      const result = await window.workbench.dshRuntime(method);
+      if (result.data?.canceled) return;
+      runtimeStatus.textContent = result.ok
+        ? (result.data.executable ? `DSH 运行时：${result.data.executable}` : '连接时会检测常用 DSH 安装目录。')
+        : runtimeMessages[result.error?.code] || '先断开工作台中的模型和合成会话，再更换 DSH 运行时。';
+    } catch { runtimeStatus.textContent = 'DSH 配置服务不可用。'; }
+    finally { runtimeButton.disabled = false; }
+  }
+  runtimeButton.addEventListener('click', () => void runtimeCall('choose'));
   button.addEventListener('click', async () => {
     panel.append(dialog);
     fill(snapshot.activeId);
     dialog.showModal();
+    void runtimeCall('status');
     const result = await call('status', undefined, status);
     if (result && dialog.open) {
       fill(result.activeId);
