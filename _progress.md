@@ -2,6 +2,14 @@
 
 > 项目：Self_Design_WorkDesktop | 更新：2026-11-28 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）、T0113（P6-04）
 
+## 2026-11-28 安装本机 DSH 桥接插件（T0135）
+
+- [x] 2026-11-28 by codex：用户授权安装。用 DSH Desktop 自带 CLI 离线安装 `@selfdesign/dsh-workbench-bridge@0.1.0`，已登记为 Desktop profile 的 bundle。本地归档保存在 profile 专用包目录，安装前备份了包清单、锁文件和存在的 workspace 配置。
+- [x] 2026-11-28 by codex：核对安装后的 4 个文件与源码哈希一致，模块可加载。安装步骤结束时 Cordis patch 的哈希与安装前一致。既有 5 个直接依赖仍可定位，锁文件的 importer、packages 和 snapshots 各只增加桥接的一条记录。隔离验证确认已装 bundle 可解析，按 ID 覆盖可启用。见 [已安装插件的启用方式](docs/DSH运行中会话桥接.md)和[配置合并验证](_work/p5/installed-dsh-bridge-1795866948809/summary.json)。
+- [x] 2026-11-28 by codex：用户提供并授权唯一目标 Session 后，备份原 Cordis patch 并追加只读桥接条目，配对链接保存在 Desktop profile。原运行的 DSH 进程热应用，回环监听与进程归属核对通过。使用工作台 Agent 服务完成配对、单会话范围、活动状态和只读历史读取验证，无原会话内容或配对密钥写入项目、聊天及台账。
+- [x] 2026-11-28 by codex：T0135 / E0387 收工，看板已刷新。全局台账体检仍是既有 ERR 22 / WARN 1。
+- [ ] 已安装工作台的升级和真实会话发送待单独推进。
+
 ## 2026-11-28 运行中 DSH 宿主桥接（T0134）
 
 - [x] 2026-11-28 by codex：认领 T0134。核对本机 `0.2.1-rc.5` 的 Desktop Host、插件热应用、活动 Agent 和流式事件接口。本轮使用隔离档案和测试会话。
@@ -9,7 +17,7 @@
 - [x] 2026-11-28 by codex：在安装包内的 Desktop Host 与隔离 Electron 工作台上通过六项专项检查。同一 Host 热加载和热卸载，工作台在原测试 Session 续聊，模型读到加载前原端消息。验证实时输出、提交后的文本、会话边界、并发去重、热重载后的回执及断线。见[专项结果](_work/p5/dsh-bridge-7Gidjy/summary.json)和[插件包](_work/p5/dsh-bridge-package-1795865833218/selfdesign-dsh-workbench-bridge-0.1.0.tgz)。
 - [x] 2026-11-28 by codex：最终 Renderer 构建通过，Node 与 Electron 各 187/187，Agent 回归 26/26 组，源码哈希在运行期间一致。见[最终回归](_work/p5/p5-01b5b-desktop-1795865811903-98beeb12/summary.json)。上一轮回归的检查均过，源码在运行中改动导致报告无效，已使用最终源码重跑。
 - [x] 2026-11-28 by codex：T0134 / E0385 收工，看板已刷新。全局体检仍有既有 ERR 22 / WARN 1，无 T0134 新问题。
-- [ ] 日常 DSH profile 上的安装与指定真实会话联验待单独授权。当前发送使用 DSH 会话现有权限，工作台业务工具和取消仍待接入。工作台已安装版待更新。
+- [ ] 日常 DSH profile 的 bundle 安装和指定会话只读联验已由 T0135 完成。真实会话发送、工作台业务工具、取消和已安装版升级仍待推进。
 
 ## 2026-11-28 本机就地升级（T0133）
 

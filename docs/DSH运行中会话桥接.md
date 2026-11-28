@@ -4,7 +4,19 @@
 
 ## 在测试 profile 启用
 
-插件源码在 [plugins/dsh-workbench-bridge](../plugins/dsh-workbench-bridge)。在获准使用的本机测试 profile 的 `cordis.patch.yml` 中合并以下条目。将文件 URL 换成 `bridge.mjs` 的实际位置，选一个空闲的本机端口，并填写 DSH 中明确选定的测试 Session ID。默认只读。
+插件源码在 [plugins/dsh-workbench-bridge](../plugins/dsh-workbench-bridge)。通过 DSH Desktop 插件管理安装后，bundle 已提供 ID 为 `workdesktop-bridge` 的禁用条目。在获准使用的 profile 的 `cordis.patch.yml` 中按该 ID 启用，填入空闲的本机端口和明确选定的 Session ID。默认只读。
+
+```yaml
+- id: workdesktop-bridge
+  disabled: false
+  config:
+    port: 49183
+    sessionId: session-your-test-id
+    label: DSH 测试会话
+    pairingKey: "<64 位十六进制字符>"
+```
+
+在直接验证源码的隔离 profile 中，可以用以下条目加载尚未安装的插件。将文件 URL 换成 `bridge.mjs` 的实际位置。
 
 ```yaml
 - insert:
@@ -18,6 +30,8 @@
 ```
 
 可在本机用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 生成配对密钥。将密钥保存在对应测试 profile，工作台通过 `http://127.0.0.1:49183/?token=密钥` 配对。桥接 HTTP 请求把密钥放在 Authorization 头中。工作台不会把密钥写入配置、会话快照或日志。插件只监听 IPv4 回环，拒绝带网页 Origin 的请求。
+
+本机 Desktop profile 已为用户指定的会话配置只读桥接。其配对链接保存在该 profile 的 `workdesktop-bridge-pairing.txt`，可复制到工作台开发版的「连接运行中的 DSH」。
 
 在 DSH 侧打开配置所指的会话，再在工作台选择对应行。未激活的会话需要在 DSH 中打开。若插件管理器提示需要重启，按其提示完成一次加载。移除该插件条目并完成热应用后，工作台会显示断线状态。
 
