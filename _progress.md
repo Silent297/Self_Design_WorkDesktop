@@ -9,6 +9,7 @@
 - [x] 2026-11-28 by codex：本机独立首装、开始菜单快捷方式、已装应用、重装及卸载通过。合成学期和待办重启可见，实际保存独立 Markdown 文件，重装与卸载前后合成文件字节一致。验证未替换 `validation.5`。见[实装验证](_work/releases/v0.1.0-775Kbr/install-check/result.json)和[应用回执](_work/releases/v0.1.0-775Kbr/install-check/installed-app.json)。
 - [x] 2026-11-28 by codex：P2 至 P5 串行回归 459/459 通过。首轮并行打包时 Agent 关闭有一项超时，定向和全套复跑通过。NSIS 首轮临时卸载器退出 2，补齐构建进程环境后成功。见[全套测试日志](_work/releases/first-release-regression.log)。
 - [ ] 独立 Windows 的安装、打包启动和卸载需有同提交回执。已准备 `Windows release check`，用户已授权推送测试分支触发验收。
+- [x] 2026-11-28 by codex：独立 Windows 首次构建确认 Electron 45 的 npm 包安装成功后仍缺少 `dist`。发布脚本现在在缺少二进制时调用锁定版本的 Electron 安装器，验收步骤输出提交、安装包哈希和验收回执。[首次独立运行](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/46146825804)
 
 ## 2026-11-28 安装本机 DSH 桥接插件（T0135）
 

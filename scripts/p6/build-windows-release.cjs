@@ -14,6 +14,15 @@ async function main() {
     { cwd: root, encoding: 'utf8' }).trim();
   if (process.argv.includes('--release') && pendingChanges) throw Error('发布构建需要先提交全部打包输入。');
 
+  const electronExecutable = path.join(root, configuration.electronDist, 'electron.exe');
+  if (!fs.existsSync(electronExecutable)) {
+    console.log('Installing the locked Electron Windows x64 runtime.');
+    childProcess.execFileSync(process.execPath, [require.resolve('electron/install.js')], {
+      cwd: root, stdio: 'inherit', env: { ...process.env, ELECTRON_INSTALL_PLATFORM: 'win32', ELECTRON_INSTALL_ARCH: 'x64' },
+    });
+  }
+  if (!fs.existsSync(electronExecutable)) throw Error('未生成 Electron Windows 运行时。');
+
   const releases = path.join(root, '_work', 'releases');
   fs.mkdirSync(releases, { recursive: true });
   const output = fs.mkdtempSync(path.join(releases, `v${version}-`));
