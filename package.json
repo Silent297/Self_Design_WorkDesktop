@@ -20,6 +20,7 @@
     "test:agent": "node --test tests/p5/*.test.cjs",
     "verify:agent": "node scripts/p5/verify-agent.cjs",
     "verify:owned-host": "node scripts/p5/verify-owned-host.cjs",
+    "verify:standalone-agent": "node scripts/p5/verify-standalone-agent.cjs",
     "verify:recovery": "node scripts/p5/verify-recovery.cjs",
     "verify:recovery-ui": "node scripts/p5/verify-recovery-ui.cjs",
     "verify:model-protocol": "node scripts/p5/verify-model-protocol.cjs",
@@ -56,7 +57,9 @@
     "appId": "com.selfdesign.workdesktop",
     "productName": "SelfDesignWorkDesktop",
     "asar": true,
-    "asarUnpack": ["src/main/agent/**/*"],
+    "asarUnpack": [
+      "src/main/agent/**/*"
+    ],
     "electronDist": "node_modules/electron/dist",
     "files": [
       "src/main/**/*",
@@ -66,7 +69,12 @@
       "!dist/THIRD_PARTY_NOTICES.txt",
       "package.json"
     ],
-    "extraResources": [{ "from": "dist/THIRD_PARTY_NOTICES.txt", "to": "THIRD_PARTY_NOTICES.txt" }],
+    "extraResources": [
+      {
+        "from": "dist/THIRD_PARTY_NOTICES.txt",
+        "to": "THIRD_PARTY_NOTICES.txt"
+      }
+    ],
     "directories": {
       "output": "_work/p2/build-final2"
     },
@@ -87,5 +95,10 @@
       "artifactName": "SelfDesignWorkDesktop-${version}-windows-${arch}-setup.${ext}"
     },
     "npmRebuild": false
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.98",
+    "ai": "7.0.188",
+    "zod": "4.6.7"
   }
 }

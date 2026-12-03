@@ -29,13 +29,17 @@ jobs:
           $receipt = ./scripts/p6/check-windows-release.ps1 -ArtifactDirectory $release.FullName
           Get-Content -LiteralPath $receipt -Raw
           "RELEASE_OUTPUT=$($release.FullName)" >> $env:GITHUB_ENV
+      - name: Verify the built-in Agent without DSH
+        shell: pwsh
+        run: |
+          $app = Join-Path $env:RELEASE_OUTPUT 'win-unpacked/SelfDesignWorkDesktop.exe'
+          node scripts/p5/verify-standalone-agent.cjs $app
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-release-${{ github.sha }}
           if-no-files-found: error
           path: |
             ${{ env.RELEASE_OUTPUT }}/*-setup.exe
-            ${{ env.RELEASE_OUTPUT }}/*.tgz
             ${{ env.RELEASE_OUTPUT }}/SHA256SUMS.txt
             ${{ env.RELEASE_OUTPUT }}/source.json
             ${{ env.RELEASE_OUTPUT }}/windows-install-check-*.json

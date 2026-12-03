@@ -1,6 +1,5 @@
 const path = require('node:path'), { fork } = require('node:child_process'), { randomUUID } = require('node:crypto');
 const { owner, directory, fail } = require('./host-storage.cjs');
-const { findRuntime } = require('./dsh-runtime.cjs');
 function workerPath(directoryName = __dirname) {
   const parts = directoryName.split(path.sep), index = parts.lastIndexOf('app.asar');
   if (index >= 0) parts[index] = 'app.asar.unpacked';
@@ -13,7 +12,7 @@ function environment(root) {
     USERPROFILE: path.join(root, 'user'), HOME: path.join(root, 'user'), APPDATA: path.join(root, 'appdata'), LOCALAPPDATA: path.join(root, 'local'),
     ELECTRON_RUN_AS_NODE: '1', DSH_HOME: path.join(root, 'home'), DSH_TELEMETRY_DISABLED: '1' };
 }
-function forkWorker(root, nonce, mode, recovery = '', expectedDigest = '', expectedJournalDigest = '', executable = findRuntime()) {
+function forkWorker(root, nonce, mode, recovery = '', expectedDigest = '', expectedJournalDigest = '', executable = require('./dsh-runtime.cjs').findRuntime()) {
   const child = fork(workerPath(), [root, nonce, mode, recovery, expectedDigest, expectedJournalDigest], { execPath: executable, execArgv: [],
     cwd: path.toNamespacedPath(root), env: environment(root), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   let finish;const exit=new Promise(resolve=>{finish=resolve;});
@@ -24,7 +23,7 @@ function forkWorker(root, nonce, mode, recovery = '', expectedDigest = '', expec
   child.on('error', () => { if (!child.pid) { try { child.disconnect(); } catch {} finish(); } });
   return {child,exit};
 }
-async function startOwnedHost({ root, mode, modelConfig, runtimeExecutable = null, timeoutMs = 30000, recovery = null, expectedDigest = null, expectedJournalDigest = null, tools = [], toolExecutor = null, onClosed = null, onToolReply = null }) {
+async function startOwnedHost({ root, mode, modelConfig, runtimeExecutable = null, timeoutMs = 30000, recovery = null, expectedDigest = null, expectedJournalDigest = null, tools = [], toolExecutor = null, onClosed = null, onToolReply = null, launchWorker = null }) {
   if (process.platform !== 'win32' || !['synthetic-validation','real-chat'].includes(mode) || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) fail('INVALID_HOST');
   if (recovery !== null && !['inspect', 'repair'].includes(recovery)) fail('INVALID_RECOVERY');
   if (recovery === 'repair' && (!/^[a-f0-9]{64}$/.test(expectedDigest || '') || !/^[a-f0-9]{64}$/.test(expectedJournalDigest || ''))) fail('INVALID_RECOVERY');
@@ -32,7 +31,7 @@ async function startOwnedHost({ root, mode, modelConfig, runtimeExecutable = nul
   if (recovery !== 'repair' && (expectedDigest !== null || expectedJournalDigest !== null)) fail('INVALID_RECOVERY');
   if(mode==='real-chat')modelConfig=require('./model-config.cjs').validate(modelConfig);
   else if(modelConfig!==undefined)fail('INVALID_HOST');
-  const executable = findRuntime(runtimeExecutable);
+  const executable = launchWorker ? null : require('./dsh-runtime.cjs').findRuntime(runtimeExecutable);
   root = path.resolve(root); const own = owner(root, true, mode), rootId = directory(root);
   const nonce = randomUUID(), pending = new Map(), subscriptions = new Map(), toolControllers = new Map(), toolRequests = new Map();
   const observeToolReply = (request, reply) => {
@@ -45,7 +44,7 @@ async function startOwnedHost({ root, mode, modelConfig, runtimeExecutable = nul
       onToolReply(snapshot);
     } catch {}
   }; let ready = false, closed = false, stopping = false, recoverySummary = null;
-  const {child,exit} = forkWorker(root, nonce, mode, recovery || '', expectedDigest || '', expectedJournalDigest || '', executable);
+  const {child,exit} = (launchWorker ?? forkWorker)(root, nonce, mode, recovery || '', expectedDigest || '', expectedJournalDigest || '', executable);
   function rejectAll() {
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Object.assign(new Error('DISCONNECTED'), { code: 'DISCONNECTED' })); } pending.clear();
     for (const [id, entry] of toolControllers) { clearTimeout(entry.timer); entry.controller.abort(); toolControllers.delete(id); }
@@ -110,6 +109,7 @@ async function startOwnedHost({ root, mode, modelConfig, runtimeExecutable = nul
   try { await Promise.race([startup, new Promise((_, reject) => { startupTimer = setTimeout(() => { child.kill(); reject(Object.assign(new Error('TIMEOUT'), { code: 'TIMEOUT' })); }, timeoutMs); })]); }
   catch (e) { child.kill(); await exit; throw e; } finally { clearTimeout(startupTimer); }
   return Object.freeze({ id: own.hostId, pid: child.pid, sessions: Object.freeze([own.sessionId]), mode, recovery: recoverySummary,
+    canCancelBeforeStream: Boolean(launchWorker),
     async follow({ sessionId, onFrame, onClose }) {
       if (subscriptions.size || sessionId !== own.sessionId) fail('HOST_BUSY');
       const subscription = randomUUID(); subscriptions.set(subscription, { onFrame, onClose });

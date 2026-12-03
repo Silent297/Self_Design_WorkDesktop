@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, utilityProcess } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path'), { randomUUID } = require('node:crypto');
 const { hash: scopeHash } = require('./agent/host-storage.cjs');
@@ -106,39 +106,13 @@ function createWindow() {
   const toolScope = () => { if (!modelConfig.forWorker()) return 'synthetic'; const { apiKey, ...route } = modelConfig.forWorker(); return scopeHash(JSON.stringify(route)); };
   const syntheticTools=createBusinessTools({getTime,getNotes:()=>notes.adapter,getScope:()=> 'synthetic',getServiceEpoch:()=>ownedAgent.snapshot().recoveryEpoch,receiptDirectory:path.join(app.getPath('userData'),'business-tool-receipts'),notify:event=>{if(!win.isDestroyed())win.webContents.send('business-tools:changed',event);}});
   const realTools=createBusinessTools({getTime,getNotes:()=>notes.adapter,getScope:toolScope,getServiceEpoch:()=>realAgent.snapshot().recoveryEpoch,receiptDirectory:path.join(app.getPath('userData'),'business-tool-receipts'),notify:event=>{if(!win.isDestroyed())win.webContents.send('business-tools:changed',event);}});
-  const agent=require('./agent/desktop-agent.cjs').createDesktopAgent({changed:data=>{if(!win.isDestroyed())win.webContents.send('agent:changed',data);}});
-  const runtimeSettings = require('./agent/dsh-runtime.cjs').createRuntimeSettings(app.getPath('userData'));
-  const { startOwnedHost } = require('./agent/owned-host.cjs');
-  const startHost = options => startOwnedHost({ ...options, runtimeExecutable: runtimeSettings.read() });
-  const ownedAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-synthetic-validation'),toolBroker:syntheticTools,startHost,changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
+  const startHost = require('./agent/standalone-host.cjs').createStandaloneHost(utilityProcess);
+  const ownedAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'native-agent-synthetic'),toolBroker:syntheticTools,startHost,changed:data=>{if(!win.isDestroyed())win.webContents.send('owned-agent:changed',data);}});
   const closeGate=require('./agent/close-gate.cjs').createCloseGate({close:()=>Promise.all([ownedAgent.close(),realAgent.close()]),finished:()=>{if(!win.isDestroyed())win.destroy();},failed:()=>{if(!win.isDestroyed())dialog.showMessageBoxSync(win,{type:'error',message:'会话宿主未能关闭，窗口已保留。请重试关闭并保留当前记录。'});}});
   const modelConfigStore = require('./agent/model-config-storage.cjs').createModelConfigStorage(
     path.join(app.getPath('userData'), 'agent-model-config.sqlite'), safeStorage);
   const modelConfig = require('./agent/model-config.cjs').createModelConfig({ store: modelConfigStore });
-  const realAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'agent-real-chat'),mode:'real-chat',toolBroker:realTools,startHost,getModelConfig:()=>modelConfig.forWorker(),changed:data=>{if(!win.isDestroyed())win.webContents.send('real-agent:changed',data);}});
-  const activeHost = () => [ownedAgent, realAgent].some(service => ['connecting','connected','closing'].includes(service.snapshot().phase));
-  let choosingRuntime = false;
-  ipcMain.handle('dsh-runtime:call', async (event, method) => {
-    const reject = code => ({ ok: false, error: { code } });
-    if (!allowed(event)) return reject('PERMISSION_DENIED');
-    if (closeGate.pending) return reject('SERVICE_CLOSING');
-    try {
-      if (method === 'status') return { ok: true, data: { executable: runtimeSettings.read() } };
-      if (method !== 'choose') return reject('INVALID_REQUEST');
-      if (choosingRuntime || activeHost()) return reject('SERVICE_BUSY');
-      choosingRuntime = true;
-      try {
-        const picked = await dialog.showOpenDialog(win, { title: '选择 DeepSeek Harness.exe', properties: ['openFile'],
-          filters: [{ name: 'Windows 应用程序', extensions: ['exe'] }] });
-        if (closeGate.pending || win.isDestroyed() || !allowed(event)) return reject('SERVICE_CLOSING');
-        if (picked.canceled) return { ok: true, data: { canceled: true } };
-        if (activeHost()) return reject('SERVICE_BUSY');
-        return { ok: true, data: { executable: runtimeSettings.save(picked.filePaths[0]) } };
-      } finally { choosingRuntime = false; }
-    } catch (error) {
-      return reject(['DSH_RUNTIME_NOT_FOUND','DSH_RUNTIME_UNSUPPORTED'].includes(error?.code) ? error.code : 'DSH_RUNTIME_SETTINGS');
-    }
-  });
+  const realAgent=require('./agent/session-desktop.cjs').createSessionDesktop({root:path.join(app.getPath('userData'),'native-agent-real-chat'),mode:'real-chat',toolBroker:realTools,startHost,getModelConfig:()=>modelConfig.forWorker(),changed:data=>{if(!win.isDestroyed())win.webContents.send('real-agent:changed',data);}});
   const sameRecoveryBoundary=(a,b)=>!!a&&!!b&&['hostId','sessionId','mode','scope','digest','revision','eventState','journalDigest'].every(key=>a[key]===b[key]);
   const recoveryGrants=new Map();
   const pruneGrants=()=>{for(const [nonce,grant] of recoveryGrants)if(grant.expires<=Date.now())recoveryGrants.delete(nonce);};
@@ -156,7 +130,7 @@ function createWindow() {
       const state=agent.snapshot();
       const choice=dialog.showMessageBoxSync(win,{type:'warning',noLink:true,defaultId:0,cancelId:0,
         buttons:['取消','确认修复并继续'],title:'恢复中断会话',
-        message:'只修复这个已中断会话的尾部，并用官方 AgentLoop 补齐关闭记录；不会重发旧消息或自动开始新轮次。',
+        message:'将这个会话的未结束轮次标记为中断。保留历史与已经生成的提案。',
         detail:`会话：${state.selectedSessionId || '未知'}\n范围：${state.mode} / 已拥有的合成或所选模型会话\n原始事件：${summary.eventCount}；未闭合：${summary.unclosed?'是':'否'}；已闭合 interrupted：${summary.interruptedTurns}\n待处理队列：${summary.pendingInbox}；未知请求：${summary.pendingJournal.length}\n修复后仍需另行确认是否放弃未知请求；不会把它写成完成。`});
       if(choice!==1)return {ok:false,error:{code:'RECOVERY_CANCELLED'},data:agent.snapshot()};
       const second=await agent.call('inspectRecovery',{});
@@ -212,11 +186,6 @@ function createWindow() {
     return recoveryCall(ownedAgent,method,input);
   });
   win.on('closed',()=>{void ownedAgent.close().catch(()=>{});});
-  ipcMain.handle('agent:call',(event,method,input)=>{
-    if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};
-    if(closeGate.pending)return {ok:false,error:{code:'SERVICE_CLOSING',message:'工作台正在关闭'}};
-    return agent.call(method,input);
-  });
   ipcMain.handle('notes:call',(event,method,input)=>{
     if(!allowed(event))return {ok:false,error:{code:'PERMISSION_DENIED',message:'Untrusted caller'}};
     return notes.call(method,input);
@@ -347,7 +316,7 @@ function createWindow() {
       return getTime().call(method,input);
     } catch { return {ok:false,error:{code:'STORAGE_ERROR',message:'时间数据库无法打开，请保留原文件并检查恢复。'}}; }
   });
-  win.on('closed', () => { clearTimeout(startupTimer); agent.dispose();notes.dispose();transfer.dispose();time?.close(); time = null; });
+  win.on('closed', () => { clearTimeout(startupTimer); notes.dispose();transfer.dispose();time?.close(); time = null; });
   for (const [channel, fn] of [['layout:read', () => preferences.read()], ['layout:write', input => preferences.write(input)]]) {
     ipcMain.handle(channel, (event, input) => {
       if (!allowed(event)) return { ok: false, error: 'PERMISSION_DENIED' };

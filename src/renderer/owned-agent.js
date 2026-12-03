@@ -2,7 +2,6 @@
 // synthetic-validation) is mounted once into its own view and hidden via the
 // mode switch, so drafts, subscriptions and in-flight streams survive layout
 // rendering. Connections are always explicit; status merely reads a snapshot.
-import { runtimeMessages } from './model-config.js';
 
 export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}) {
   const api = (method, input) => real ? window.workbench.realAgent(method, input) : window.workbench.ownedAgent(method, input);
@@ -12,7 +11,7 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     <div class="owned-sessions" aria-label="${label}会话列表"></div>
     <label>新会话名称<input class="owned-session-title" aria-label="新会话名称" maxlength="80"></label>
     <button data-owned="createSession">新建会话</button>
-    <p class="owned-session-hint">工作台自有会话，独立于外部 DSH；不会恢复或续聊原 DSH 会话。</p>
+    <p class="owned-session-hint">会话由工作台保存在本机。</p>
   `;
   const tools = `<section class="owned-authorization" aria-label="业务工具授权">
     <p class="owned-auth-status">业务工具：未授权，默认不能读取待办、课程、日程或笔记。</p>
@@ -541,7 +540,7 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     busy = true; message = ''; render();
     try {
       const result = await api(method, input);
-      if (!result.ok) message = runtimeMessages[result.error.code] || `操作未完成：${result.error.code}。草稿仍保留。`;
+      if (!result.ok) message = `操作未完成：${result.error.code}。草稿仍保留。`;
       render(result.data);
       if (result.ok && ['connect', 'disconnect', 'selectSession'].includes(method)) await refreshBusiness();
       return result;

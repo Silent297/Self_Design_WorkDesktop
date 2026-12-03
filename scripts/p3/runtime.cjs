@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
+const { runtimePackagePaths } = require('../p2/runtime-packages.cjs');
 const root = path.resolve(__dirname,'../..');
 const digest=file=>createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 function publishRuntime(staging,runtime,marker){
@@ -31,6 +32,13 @@ function prepare({storageRoot=path.join(process.env.LOCALAPPDATA,'Programs','Sel
   const application = path.join(target,'app');
   fs.mkdirSync(target,{recursive:true});
   for (const file of ['src','dist','package.json']) fs.cpSync(path.join(projectRoot,file),path.join(application,file),{recursive:true,errorOnExist:true});
+  for (const relative of runtimePackagePaths(projectRoot)) {
+    const source = path.join(projectRoot, relative);
+    const destination = path.join(application, relative);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.cpSync(source, destination, { recursive: true, errorOnExist: true,
+      filter: item => item === source || path.basename(item) !== 'node_modules' });
+  }
   return { executablePath: path.join(runtime,'electron.exe'), application, target };
 }
 module.exports = { prepare, root, publishRuntime };

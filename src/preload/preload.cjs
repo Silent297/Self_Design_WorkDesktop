@@ -13,10 +13,8 @@ contextBridge.exposeInMainWorld('workbench', {
   time: (method, input) => ipcRenderer.invoke('time:call', method, input),
   transfer: (method,input) => ipcRenderer.invoke('transfer:call',method,input),
   notes: (method,input) => ipcRenderer.invoke('notes:call',method,input),
-  agent: (method,input) => ipcRenderer.invoke('agent:call',method,input),
   ownedAgent: (method,input) => ipcRenderer.invoke('owned-agent:call',method,input),
   modelConfig: (method,input) => ipcRenderer.invoke('model-config:call',method,input),
-  dshRuntime: method => ipcRenderer.invoke('dsh-runtime:call', method),
   realAgent: (method,input) => ipcRenderer.invoke('real-agent:call',method,input),
   businessTools: (method,input) => ipcRenderer.invoke('business-tools:call',method,input),
   onRealAgentChanged: listener => {
@@ -31,11 +29,6 @@ contextBridge.exposeInMainWorld('workbench', {
   onBusinessToolsChanged: listener => {
     const handler=(_event,payload)=>listener(payload);ipcRenderer.on('business-tools:changed',handler);
     return ()=>ipcRenderer.removeListener('business-tools:changed',handler);
-  },
-  onAgentChanged: listener => {
-    const handler = (_event,payload) => listener(payload);
-    ipcRenderer.on('agent:changed',handler);
-    return () => ipcRenderer.removeListener('agent:changed',handler);
   },
   onTimeChanged: listener => {
     const handler = (_event, payload) => listener(payload);

@@ -9,7 +9,7 @@ async function main() {
   if (!process.env.npm_execpath) throw Error('请使用 npm run package:windows 构建。');
   const root = path.resolve(__dirname, '../..');
   const commit = childProcess.execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const packagingPaths = ['package.json', 'package-lock.json', 'src', 'plugins/dsh-workbench-bridge', 'scripts/p2/build-renderer.mjs', 'scripts/p6/build-windows-release.cjs'];
+  const packagingPaths = ['package.json', 'package-lock.json', 'src', 'scripts/p2/build-renderer.mjs', 'scripts/p2/runtime-packages.cjs', 'scripts/p6/build-windows-release.cjs'];
   const pendingChanges = childProcess.execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', ...packagingPaths],
     { cwd: root, encoding: 'utf8' }).trim();
   if (process.argv.includes('--release') && pendingChanges) throw Error('发布构建需要先提交全部打包输入。');
@@ -50,12 +50,8 @@ async function main() {
       config: { ...configuration, directories: { ...configuration.directories, output } } });
   } finally { childProcess.execFile = execFile; }
 
-  const [plugin] = JSON.parse(childProcess.execFileSync(process.execPath, [process.env.npm_execpath, 'pack', './plugins/dsh-workbench-bridge',
-    '--ignore-scripts', '--pack-destination', output, '--json'], { cwd: root, encoding: 'utf8' }));
-  const assets = [setupName, plugin.filename].map(name => {
-    const bytes = fs.readFileSync(path.join(output, name));
-    return { name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-  });
+  const bytes = fs.readFileSync(setup);
+  const assets = [{ name: setupName, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }];
   fs.writeFileSync(path.join(output, 'SHA256SUMS.txt'), assets.map(asset => `${asset.sha256} *${asset.name}\n`).join(''), { flag: 'wx' });
   fs.writeFileSync(path.join(output, 'source.json'), JSON.stringify({ version, commit: pendingChanges ? null : commit,
     assets }, null, 2), { flag: 'wx' });

@@ -16,7 +16,7 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
     const state = core?.snapshot();
     return { mode, phase, error: lastError, hostId: host?.id ?? null, sessions: host ? [...host.sessions] : [],
       recovery: recoverySummary, recoveryInspecting: inspectingRecovery, recoveryEpoch,
-      conversation: state ? { ...state, canCancel: state.canCancel && streamedRequest === state.requestId } : null };
+      conversation: state ? { ...state, canCancel: state.canCancel && (host?.canCancelBeforeStream || streamedRequest === state.requestId) } : null };
   };
   const publish = () => { try { changed(snapshot()); } catch {} };
   function hostScope() {
@@ -107,6 +107,7 @@ function createOwnedConversationService({ root, changed = () => {}, startHost = 
             changed(state) { if (state.liveText) streamedRequest = state.requestId; publish(); } });
           const result = await core.open(host.sessions[0]);
           if (!result.ok) { await cleanup(); phase = 'disconnected'; return result; }
+          if (host.canCancelBeforeStream && core.snapshot().run === 'unknown') await core.reconcile();
           if (host.recovery) {
             const pending = recoveryJournal(hostRoot, host.id, host.sessions[0]);
             recoverySummary = (host.recovery.unclosed || host.recovery.interruptedTurns || pending.length)

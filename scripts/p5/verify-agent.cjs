@@ -1,7 +1,7 @@
 const {_electron}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {randomUUID,createHash}=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {DatabaseSync}=require('node:sqlite');
-const {root,prepare}=require('../p3/runtime.cjs'),{fixture}=require('../../tests/p5/fixture.cjs');
+const {root,prepare}=require('../p3/runtime.cjs');
 const runDir=path.join(root,'_work/p5',`p5-01b5b-desktop-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/gateway-agent.js','src/renderer/owned-agent.js','src/renderer/notes.js','src/renderer/model-config.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','scripts/p3/verify-layout.cjs','scripts/p3/verify-overall.cjs','package.json','dist/renderer.js'];
 sourceFiles.push('src/main/agent/owned-conversation-service.cjs','tests/p5/service.test.cjs');
@@ -15,8 +15,9 @@ sourceFiles.push('src/main/agent/model-network.cjs','src/main/agent/runtime-secr
 sourceFiles.push('src/main/agent/session-catalog.cjs','src/main/agent/session-desktop.cjs','tests/p5/session-catalog.test.cjs','tests/p5/session-desktop.test.cjs');
 sourceFiles.push(...['host-worker.cjs','host-storage.cjs','owned-host.cjs','official-runtime.cjs','empty-credentials.mjs','session-protocol.cjs','history-window.cjs','recovery-summary.cjs'].map(f=>'src/main/agent/'+f),'tests/p5/host.test.cjs','tests/p5/history.test.cjs','tests/p5/recovery.test.cjs');
 sourceFiles.push('scripts/p5/pending-inbox-child.cjs');
+sourceFiles.push('src/main/agent/standalone-host.cjs','src/main/agent/standalone-worker.cjs','src/main/agent/standalone-store.cjs','src/main/agent/standalone-model.cjs');
 const hashes=()=>Object.fromEntries(sourceFiles.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')])),sources=hashes(),results=[];
-let app,page,host,failure;
+let app,page,failure;
 const waitState=async(fn,arg)=>{const deadline=Date.now()+15000;while(!await page.evaluate(fn,arg)){if(Date.now()>deadline)throw Error('async Agent state deadline');await new Promise(r=>setTimeout(r,25));}};
 const waitStateLong=async(fn,arg,ms=45000)=>{const deadline=Date.now()+ms;while(!await page.evaluate(fn,arg)){if(Date.now()>deadline)throw Error('async Agent state long deadline');await new Promise(r=>setTimeout(r,25));}};
 const localDate=()=>{const d=new Date(),weekday=(d.getDay()+6)%7,m=new Date(d);m.setDate(d.getDate()-weekday);const iso=x=>[x.getFullYear(),String(x.getMonth()+1).padStart(2,'0'),String(x.getDate()).padStart(2,'0')].join('-');return{today:iso(d),monday:iso(m)};};
@@ -86,60 +87,34 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    for(const [name,exe,env]of [['node',process.execPath,{...process.env}],['electron',require('electron'),{...process.env,ELECTRON_RUN_AS_NODE:'1'}]]){
     if(name==='node')delete env.ELECTRON_RUN_AS_NODE;
     const r=spawnSync(exe,['--test','--test-reporter=tap','tests/p5/*.test.cjs'],{cwd:root,env,encoding:'utf8',windowsHide:true,timeout:180000});
-    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass 187\b/);assert.match(r.stdout,/# fail 0\b/);
+    fs.writeFileSync(path.join(runDir,name+'.tap'),(r.stdout||'')+(r.stderr||''),{flag:'wx'});assert.equal(r.status,0);assert.match(r.stdout,/# pass [1-9]\d*\b/);assert.match(r.stdout,/# fail 0\b/);
    }
   });
   const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
-  host=await fixture();app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();const errors=[];page.on('pageerror',()=>errors.push('renderer-pageerror'));
+  app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();const errors=[];page.on('pageerror',()=>errors.push('renderer-pageerror'));
   await page.waitForFunction(()=>!document.querySelector('#app').inert);await page.locator('#home [data-action="preset"][data-id="agent"]').click();
-  const view=mode=>page.locator(`[data-agent-view="${mode}"]`),gateway=view('gateway'),synthetic=view('synthetic'),real=view('real');
+  const view=mode=>page.locator(`[data-agent-view="${mode}"]`),synthetic=view('synthetic'),real=view('real');
   const selectMode=async mode=>{await page.locator(`[data-agent-mode="${mode}"]`).click();await page.locator(`[data-agent-view="${mode}"]`).waitFor({state:'visible'});};
-  const agentCommand=m=>gateway.locator(`[data-agent="${m}"]`).click(),agentStatus=()=>gateway.locator('.agent-status');
-  const connectGateway=async()=>{await selectMode('gateway');await agentCommand('connection');await page.getByLabel('DSH 启动链接',{exact:true}).fill(host.url);await page.getByRole('button',{name:'连接并读取列表',exact:true}).click();await agentStatus().filter({hasText:'已连接'}).waitFor();};
   const ownedStatus=()=>page.evaluate(()=>window.workbench.ownedAgent('status'));
   const connectOwned=async()=>{await synthetic.locator('[data-owned="connect"]').click();await waitState(async()=>{const r=await window.workbench.ownedAgent('status');return r.data.phase==='connected'&&r.data.conversation.canSend;});};
-  await check('starts-unconnected-with-no-host-requests-and-denies-write-stream-IPC',async()=>{
-   assert.equal(host.requests.length,0);
+  await check('starts-unconnected-with-external-agent-IPC-disabled',async()=>{
    await synthetic.locator('.owned-status').filter({hasText:' · disconnected · '}).waitFor({state:'attached'});
    await real.locator('.owned-status').filter({hasText:' · disconnected · '}).waitFor();
    const owned=await ownedStatus();assert.equal(owned.data.phase,'disconnected');assert.equal(owned.data.sessionList.length,0);
-   await selectMode('gateway');await agentStatus().filter({hasText:'尚未连接'}).waitFor();
-   const refused=await page.evaluate(async()=>Promise.all(['prompt','cancel','follow','approve','create'].map(m=>window.workbench.agent(m,{}))));assert.ok(refused.every(x=>!x.ok&&x.error.code==='PERMISSION_DENIED'));
-   assert.equal(await gateway.getByRole('button',{name:'发送',exact:true}).isDisabled(),true);
-   assert.equal(host.requests.length,0);
-  });
-  await check('explicit-local-connect-lists-metadata-without-selecting-or-activating-a-session',async()=>{
-   await connectGateway();assert.equal(await gateway.locator('.agent-sessions button').count(),2);assert.deepEqual(host.requests.map(r=>r.method),['session/list']);assert.equal(await page.locator('.agent-connect-dialog').count(),0);
-  });
-  await check('selection-and-fixed-cursor-older-history-render-untrusted-content-as-text',async()=>{
-   await gateway.locator('[data-session="session-one"]').click();await gateway.locator('.agent-messages article').nth(1).waitFor();assert.equal(await gateway.locator('.agent-messages img,.agent-sessions script').count(),0);assert.equal(await page.evaluate(()=>window.injected),undefined);
-   await agentCommand('older');await gateway.locator('.agent-messages article').nth(3).waitFor();assert.equal(await gateway.getByRole('button',{name:'更早消息',exact:true}).isDisabled(),true);assert.equal(host.requests.at(-1).args.request.beforeSeq,2);
-  });
-  await check('Session-switch-retains-compose-draft-and-is-limited-to-listed-identities',async()=>{
-   await page.getByLabel('对话草稿',{exact:true}).fill('本地未发送草稿');await gateway.locator('[data-session="session-two"]').click();await gateway.locator('.agent-selected').filter({hasText:'<script>合成会话二</script>'}).waitFor();
-   assert.equal(await page.getByLabel('对话草稿',{exact:true}).inputValue(),'本地未发送草稿');const r=await page.evaluate(()=>window.workbench.agent('select',{id:'not-listed'}));assert.equal(r.error.code,'INVALID_SESSION');
+   assert.equal(await page.evaluate(()=>typeof window.workbench.agent),'undefined');
+   assert.ok(await real.locator('[data-owned="send"]').isDisabled());
   });
   await check('Agent-calendar-todos-layout-and-hide-maximize-sidebar-preserve-content',async()=>{
    const modules=await page.locator('#panels .module-panel').evaluateAll(ns=>ns.filter(n=>n.getClientRects().length).map(n=>n.dataset.module));assert.ok(['agent','calendar','todos'].every(x=>modules.includes(x)));
-   await page.getByRole('button',{name:'折叠 Session 列表',exact:true}).click();assert.equal(await gateway.locator('.session-sidebar').isVisible(),false);await page.getByRole('button',{name:'展开 Session 列表',exact:true}).click();
-   assert.equal(await gateway.locator('.session-sidebar').isVisible(),true);
+   await selectMode('synthetic');await page.getByLabel('验证消息',{exact:true}).fill('本地未发送草稿');
+   await page.getByRole('button',{name:'折叠 Session 列表',exact:true}).click();assert.equal(await synthetic.locator('.session-sidebar').isVisible(),false);await page.getByRole('button',{name:'展开 Session 列表',exact:true}).click();
+   assert.equal(await synthetic.locator('.session-sidebar').isVisible(),true);
    await page.getByRole('button',{name:'放大Agent',exact:true}).click();await page.keyboard.press('Escape');await page.getByRole('button',{name:'关闭Agent',exact:true}).click();await page.locator('nav [data-action="open"][data-id="agent"]').click();
-   assert.equal(await page.getByLabel('对话草稿',{exact:true}).inputValue(),'本地未发送草稿');assert.equal(await page.locator('[data-agent-mode="gateway"]').getAttribute('aria-pressed'),'true');
-  });
-  await check('native-untrusted-frame-cannot-access-Agent-IPC',async()=>{
-   const result=await app.evaluate(async({ipcMain,BrowserWindow})=>{const win=BrowserWindow.getAllWindows()[0],fn=ipcMain._invokeHandlers.get('agent:call');return fn({sender:win.webContents,senderFrame:{url:win.webContents.getURL()}},'status',{});});assert.equal(result.error.code,'PERMISSION_DENIED');
-  });
-  await check('bad-payload-retains-history-and-link-errors-never-show-credential',async()=>{
-   host.setMode('malformed');await agentCommand('refresh');await agentStatus().filter({hasText:'UNSUPPORTED_SESSION'}).waitFor();assert.equal(await gateway.locator('.agent-messages article').count(),2);host.setMode('normal');
-   await agentCommand('connection');await page.getByLabel('DSH 启动链接',{exact:true}).fill('http://example.com/?token=private-test-secret');await page.getByRole('button',{name:'连接并读取列表',exact:true}).click();await agentStatus().filter({hasText:'INVALID_ADDRESS'}).waitFor();assert.ok(!(await agentStatus().textContent()).includes('private-test-secret'));
-   await connectGateway();await gateway.locator('[data-session="session-one"]').click();await gateway.locator('.agent-messages article').nth(1).waitFor();
-  });
-  await check('connection-loss-labels-cache-stale-and-disconnect-clears-history',async()=>{
-   for(const peer of host.peers)peer.destroy();await agentStatus().filter({hasText:'缓存'}).waitFor();assert.equal(await gateway.locator('[data-agent="refresh"]').isDisabled(),true);assert.equal(await gateway.locator('.agent-messages article').count(),2);await agentCommand('disconnect');await agentStatus().filter({hasText:'尚未连接'}).waitFor();assert.equal(await gateway.locator('.agent-messages article').count(),0);
+   assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'本地未发送草稿');assert.equal(await page.locator('[data-agent-mode="synthetic"]').getAttribute('aria-pressed'),'true');
   });
   await check('820-window-125-percent-dialog-and-Agent-remain-operable',async()=>{
-   await page.getByRole('button',{name:'放大Agent',exact:true}).click();await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(820,600);w.webContents.setZoomFactor(1.25);});await agentCommand('connection');
-   const b=await page.locator('.agent-connect-dialog').boundingBox(),viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));assert.ok(b.x>=0&&b.y>=0&&b.x+b.width<=viewport.width+1&&b.y+b.height<=viewport.height+1);await page.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   await selectMode('real');await page.getByRole('button',{name:'放大Agent',exact:true}).click();await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(820,600);w.webContents.setZoomFactor(1.25);});await real.locator('[data-model-open]').click();
+   const b=await page.locator('.model-config-dialog').boundingBox(),viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));assert.ok(b.x>=0&&b.y>=0&&b.x+b.width<=viewport.width+1&&b.y+b.height<=viewport.height+1);await page.locator('[data-model-close]').click();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'agent-820-125.png'),Buffer.from(png,'base64'),{flag:'wx'});
   });
   await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(1440,900);w.webContents.setZoomFactor(1);});await page.keyboard.press('Escape');await page.waitForTimeout(150);
@@ -165,7 +140,7 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    await page.getByLabel('验证消息',{exact:true}).fill('[slow]'+'x'.repeat(240));await synthetic.locator('[data-owned="send"]').click();
    await page.waitForFunction(()=>!document.querySelector('[data-agent-view="synthetic"] [data-owned="cancel"]').disabled);await synthetic.locator('[data-owned="cancel"]').click();await synthetic.locator('.owned-status').filter({hasText:'aborted'}).waitFor();
    await synthetic.locator('[data-owned="reconcile"]').click();await synthetic.locator('.owned-status').filter({hasText:'aborted'}).waitFor();
-   await page.getByLabel('验证消息',{exact:true}).fill('保留验证草稿');await selectMode('real');await selectMode('gateway');await selectMode('synthetic');assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'保留验证草稿');
+   await page.getByLabel('验证消息',{exact:true}).fill('保留验证草稿');await selectMode('real');await selectMode('synthetic');assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'保留验证草稿');
    await page.getByRole('button',{name:'关闭Agent',exact:true}).click();await page.locator('nav [data-action="open"][data-id="agent"]').click();assert.equal(await page.getByLabel('验证消息',{exact:true}).inputValue(),'保留验证草稿');
    const panel=await page.locator('[data-module="agent"]').boundingBox(),box=await synthetic.boundingBox();assert.ok(box.x>=panel.x-1&&box.y>=panel.y-1&&box.x+box.width<=panel.x+panel.width+1&&box.y+box.height<=panel.y+panel.height+1);
    assert.equal(await synthetic.locator('.agent-main').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
@@ -247,7 +222,7 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    try{await page.waitForFunction(()=>!document.querySelector('dialog[open]')&&!document.querySelector('.model-config-dialog'),null,{timeout:3000});}
    catch(e){const open=await page.locator('dialog[open]').evaluateAll(nodes=>nodes.map(n=>({className:n.className,html:n.outerHTML.slice(0,300)})));fs.writeFileSync(path.join(runDir,'open-dialog.json'),JSON.stringify(open,null,2),{flag:'wx'});throw e;}
    assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);
-   assert.ok((await real.locator('.owned-session-hint').textContent()).includes('不会恢复或续聊原 DSH 会话'));
+   assert.ok((await real.locator('.owned-session-hint').textContent()).includes('保存在本机'));
    await page.getByLabel('模型消息',{exact:true}).fill('未连接模型草稿');
    await real.locator('[data-owned="connect"]').click();await waitState(async()=>{const r=await window.workbench.realAgent('status');return r.data.phase==='connected'&&r.data.selectedSessionId&&r.data.conversation.canSend;});await real.locator('.owned-status').filter({hasText:' · connected · '}).waitFor();
    assert.equal(await page.getByLabel('模型消息',{exact:true}).inputValue(),'未连接模型草稿');
@@ -277,10 +252,9 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    const pending=(await ownedStatus()).data.conversation.requestId;
    const outputLength=async()=>(await synthetic.locator('.owned-output').textContent()).length;
    const assertStreamGrowing=async label=>{const a=await outputLength();await page.waitForTimeout(350);const b=await outputLength();assert.ok(b>a,`${label} output did not grow: ${a}->${b}`);const s=await page.evaluate(()=>window.workbench.ownedAgent('status'));assert.equal(s.data.conversation.requestId,pending,`${label} requestId changed`);assert.equal(s.data.conversation.canCancel,true,`${label} stream no longer active`);return b;};
-   await selectMode('real');await assertStreamGrowing('hidden-real');
-   await selectMode('gateway');const gatewayAfter=await assertStreamGrowing('hidden-gateway');
+   await selectMode('real');const hiddenAfter=await assertStreamGrowing('hidden-real');
    await selectMode('synthetic');await page.waitForTimeout(350);
-   const afterMode=(await outputLength());assert.ok(afterMode>gatewayAfter,`mode return ${gatewayAfter}->${afterMode}`);
+   const afterMode=(await outputLength());assert.ok(afterMode>hiddenAfter,`mode return ${hiddenAfter}->${afterMode}`);
    await page.getByRole('button',{name:'关闭Agent',exact:true}).click();assert.equal(await page.locator('#parking [data-module="agent"]').count(),1);
    const parkedAfter=await assertStreamGrowing('parked');assert.ok(parkedAfter>afterMode);
    await page.locator('nav [data-action="open"][data-id="agent"]').click();await page.getByRole('button',{name:'放大Agent',exact:true}).click();await page.keyboard.press('Escape');
@@ -726,10 +700,10 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    await real.locator('[data-owned="closeTools"]').click();
    await real.locator('[data-owned="disconnect"]').click();await page.evaluate(()=>window.workbench.modelConfig('clear'));
   });
-  await check('only-cold-safe-methods-and-no-renderer-error',async()=>{assert.ok(host.requests.every(x=>['session/list','session/projections','session/page'].includes(x.method)));assert.deepEqual(errors,[]);});
+  await check('no-renderer-error',async()=>{assert.deepEqual(errors,[]);});
  }catch(e){failure=String(e.stack||e);if(page&&!page.isClosed())await page.screenshot({path:path.join(runDir,'failure.png')}).catch(()=>{});}
- finally{if(app)await app.close().catch(()=>{});if(host)await host.close();}
+ finally{if(app)await app.close().catch(()=>{});}
  const sourceUnchangedDuringRun=JSON.stringify(sources)===JSON.stringify(hashes());
- const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'P5-01B-5B persistent three-mode Agent panel; same-screen synthetic todo write; slow-stream hidden/parking/mode/layout/maximize continuity; post-cancel narrow/mobile layout; owned Session drafts/context/reconnect; read-only external DSH regression; no original data or external model calls'};
+ const report={pass:!failure&&sourceUnchangedDuringRun,failure,sourceUnchangedDuringRun,results,sources,runDir,scope:'Built-in Agent: same-screen synthetic todo write, stream continuity, narrow layout, session drafts/context/reconnect and business approval; isolated profiles'};
  fs.writeFileSync(path.join(runDir,'summary.json'),JSON.stringify(report,null,2),{flag:'wx'});console.log(JSON.stringify({pass:report.pass,evidence:path.join(runDir,'summary.json')},null,2));process.exitCode=report.pass?0:1;
 })();

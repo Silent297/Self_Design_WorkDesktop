@@ -26,11 +26,13 @@
 
 日程、待办和本机笔记可离线使用。卸载应用会保留用户数据和原笔记文件。
 
-## Agent 预览
+## 自有 Agent（当前源码）
 
-- **模型对话**使用工作台自己的会话，需要兼容的 Windows x64 DeepSeek Harness Desktop `0.2.1-rc.5`。常用目录会自动检测。安装在自定义目录时，从「模型对话 → 模型配置 → 选择 DSH 运行时」选择 `DeepSeek Harness.exe`。在「模型配置」保存 HTTPS 模型接口、模型名和 API 密钥，再选模型并点「连接」。可以保存多个模型配置，密钥由 Windows 当前用户加密保存。
+上面的 v0.1.0 预览版仍按其发布页说明使用。当前源码构建内置了工作台自有 Agent。
+
+- **模型对话**由工作台自带的 Electron 进程运行。在「模型配置」保存 OpenAI 兼容接口、模型名和 API 密钥，再选模型并点「连接」。地址支持 HTTPS 和 `http://127.0.0.1:端口/v1`。密钥由 Windows 当前用户加密保存。
 - **业务工具**需要在会话中点「授权业务读取与提案」。读取范围为当前学期和明确选择的笔记。发送消息时，模型服务会收到本轮对话及工具返回的授权内容。修改提案由用户预览和确认后才执行。
-- **外部 DSH**可以用完整的本机 Web Host 启动链接只读浏览历史。连接运行中的 DSH 会话时，在 DSH 安装发布页的 `selfdesign-dsh-workbench-bridge-*.tgz` 插件，再选择一个活动会话并配对。发送能力需在插件侧显式开启，沿用原 DSH 会话的工具与权限。[DSH 桥接配置](docs/DSH运行中会话桥接.md)
+- **会话历史**保存到工作台自己的 SQLite 中。首版从新会话开始，旧版本的 DSH 历史留在原目录。
 
 ## 反馈
 
@@ -38,6 +40,6 @@
 
 ## 本地构建
 
-在 Windows x64 上使用 Node.js 24，依次运行 `npm ci` 和 `npm run package:windows -- --release`。发布构建要求源码输入已提交。安装包、选装桥接插件、校验值与源码提交记录生成在 `_work/releases/` 的新目录中。
+在 Windows x64 上使用 Node.js 24，依次运行 `npm ci` 和 `npm run package:windows -- --release`。发布构建要求源码输入已提交。安装包、校验值与源码提交记录生成在 `_work/releases/` 的新目录中。自有 Agent 的合成端到端验证使用 `npm run build:renderer` 与 `npm run verify:standalone-agent`。
 
-第三方声明随安装包提供。界面依赖的声明位于安装目录的 `resources/THIRD_PARTY_NOTICES.txt`，Electron 和 Chromium 声明位于安装目录根部。
+第三方声明随安装包提供。界面和 Agent 依赖的声明位于安装目录的 `resources/THIRD_PARTY_NOTICES.txt`，Electron 和 Chromium 声明位于安装目录根部。

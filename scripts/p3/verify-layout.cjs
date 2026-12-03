@@ -81,10 +81,11 @@ async function check(name,fn) { await fn(); results.push({name,pass:true}); }
     await check('agent-switch-and-session-collapse',async () => {
       await click('preset','agent');
       assert.equal(await page.locator('#bottom-slot [data-module="notes"]').count(),0);
+      await page.locator('[data-agent-mode="synthetic"]').click();
       await page.getByRole('button',{name:'折叠 Session 列表'}).click();
       assert.equal(await page.locator('.agent-view:not([hidden]) .session-sidebar').isVisible(),false);
-      await page.locator('[data-agent-mode="gateway"]').click();
-      assert.ok(await page.locator('.agent-status').getByText('尚未连接 DSH',{exact:true}).isVisible());
+      await page.locator('[data-agent-mode="real"]').click();
+      assert.ok(await page.locator('[data-agent-view="real"] .owned-status').filter({hasText:' · disconnected · '}).isVisible());
     });
     await check('desktop-sizes-and-no-panel-overlap',async () => {
       for (const [width,height] of [[1440,900],[1024,768],[820,600]]) {
