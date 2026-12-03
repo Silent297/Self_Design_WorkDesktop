@@ -2,6 +2,12 @@
 
 > 项目：Self_Design_WorkDesktop | 更新：2026-11-28 by codex | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）、T0113（P6-04）
 
+## 2026-12-03 笔记单栏编辑（T0180）
+
+- [x] 2026-12-03 by codex：新增「单栏编辑」，沿用同一份 CodeMirror 文档。标题、强调、删除线、行内代码、列表、任务框、引用和链接在编辑器内格式化，光标或选区所在行显示 Markdown 标记。任务框可切换，Ctrl+点击沿用库内链接授权和标题定位。表格和图片在单栏保留源码，可切换到即时预览或阅读查看。[Obsidian 帮助](https://obsidian.md/help/edit-and-read) · [CodeMirror 装饰示例](https://github.com/codemirror/website/blob/main/site/examples/decoration/index.md)
+- [x] 2026-12-03 by codex：Electron 笔记界面 20/20，链接 14/14，恢复 12/12，服务测试 Node/Electron 各 41/41。验证覆盖单栏跨行、保存、撤销、复开记忆、窄窗和 1 MiB 笔记，只使用合成文件。现有安装未替换。[单栏回执](_work/p4/p4-01-1796300064704-8d877225/summary.json) · [链接](_work/p4/p4-02-1796300079441-8d74fe80/summary.json) · [恢复](_work/p4/p4-03-1796300091100-6d8d1bc9/summary.json) · [服务](_work/p4/service-1796300110486-4a18a517/summary.json)
+- [x] 2026-12-03 by codex：T0180 / E0470 已销账。共享台账体检仍有既有 ERR 37 / WARN 1，没有指向本任务的问题。
+
 ## 2026-12-03 笔记源码与即时预览切换（T0179）
 
 - [x] 2026-12-03 by codex：参考源码、分栏预览和阅读的开源布局，在笔记栏提供三个可见入口，并记住上次选择。视图共享原有 CodeMirror 文档，保留草稿和撤销历史。[EasyMDE](https://github.com/Ionaru/easy-markdown-editor) · [Joplin Markdown 指南](https://github.com/laurent22/joplin/blob/dev/readme/apps/markdown.md)

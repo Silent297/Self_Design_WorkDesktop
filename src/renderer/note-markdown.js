@@ -1,14 +1,11 @@
 import MarkdownIt from 'markdown-it';
+import { wikiLinkAt } from './note-wiki.js';
 export function noteMarkdown(){
  const md=new MarkdownIt({html:false,linkify:false});
  md.inline.ruler.before('link','workdesk-wiki',(state,silent)=>{
   if(state.linkLevel>0)return false;
-  const start=state.pos,image=state.src.startsWith('![[',start),prefix=image?3:2;
-  if(!image&&!state.src.startsWith('[[',start))return false;
-  const end=state.src.indexOf(']]',start+prefix);if(end<0||end-start>2048)return false;
-  const inside=state.src.slice(start+prefix,end);if(inside.includes('\n')||inside.includes('[['))return false;
-  const divider=inside.indexOf('|'),target=divider<0?inside:inside.slice(0,divider),label=divider<0?target:inside.slice(divider+1);
-  if(!silent){const token=state.push('workdesk-wiki','',0);token.meta={target,label,image};}state.pos=end+2;return true;
+  const link=wikiLinkAt(state.src,state.pos);if(!link)return false;
+  if(!silent){const token=state.push('workdesk-wiki','',0);token.meta=link;}state.pos=link.end;return true;
  });
  const escape=value=>md.utils.escapeHtml(value||'');
  const attrs=(target,kind)=>`data-note-target="${escape(target)}" data-note-kind="${kind}"`;

@@ -4,9 +4,11 @@ const {prepare,root}=require('../p3/runtime.cjs');
 const runDir=path.join(root,'_work/p4',`p4-01-${Date.now()}-${randomUUID().slice(0,8)}`),vault=path.join(runDir,'synthetic-vault'),profile=path.join(runDir,'profile');fs.mkdirSync(vault,{recursive:true});
 const write=(name,body)=>{fs.mkdirSync(path.dirname(path.join(vault,name)),{recursive:true});fs.writeFileSync(path.join(vault,name),body);};
 const original='# 合成笔记\r\n\r\n- 课程复习\r\n\r\n| 课程 | 时间 |\r\n| --- | --- |\r\n| 概率论 | 30 分钟 |\r\n\r\n```js\r\nconst safe = true;\r\n```\r\n\r\n<script>window.__unsafe=1</script>\r\n[网址](https://example.com/)\r\n![图片](https://example.com/image.png)\r\n';
+const inlineSource='# 单栏标题\n\n**加粗内容**、*斜体内容*、~~删除内容~~与 `行内代码`。\n\n- 列表项目\n- [ ] 单栏任务\n\n> 引用内容\n\n[普通链接](课程/概率论.md#概率论) · [[另一个|笔记别名]]\n\n```md\n**字面源码**\n```\n\n![远程图片](https://example.com/example.png)\n<script>window.__inlineUnsafe=1</script>\n';
 write('中文笔记.md',Buffer.from('\ufeff'+original));write('课程/概率论.md','# 概率论\n第二行搜索目标');write('另一个.md','# 另一个');write('.obsidian/hidden.md','搜索目标');write('private.png','not markdown');write('长文.md','# 长文\n\n'+'合成学习文本。'.repeat(52000));
+write('单栏笔记.md',inlineSource);
 const results=[],errors=[],metrics={};let app,page,failure=null,currentCheck;
-const hashes=()=>Object.fromEntries(['src/main/main.cjs','src/main/files/desktop-notes.cjs','src/main/files/notes.cjs','src/preload/preload.cjs','src/renderer/notes.js','src/renderer/workspace.js','src/renderer/styles.css','scripts/p4/verify-notes.cjs','package.json','dist/renderer.js'].map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]));
+const hashes=()=>Object.fromEntries(['src/main/main.cjs','src/main/files/desktop-notes.cjs','src/main/files/notes.cjs','src/preload/preload.cjs','src/renderer/notes.js','src/renderer/note-inline-markdown.js','src/renderer/note-wiki.js','src/renderer/note-markdown.js','src/renderer/workspace.js','src/renderer/styles.css','scripts/p4/verify-notes.cjs','package.json','dist/renderer.js'].map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]));
 const sources=hashes();
 (async()=>{
  const runtime=prepare(),env={...process.env,P3_USER_DATA:profile};delete env.ELECTRON_RUN_AS_NODE;
@@ -35,6 +37,54 @@ const sources=hashes();
   await check('selected-directory-lazy-tree-and-chinese-filenames',async()=>{
    await choose();assert.equal(await page.locator('.notes-tree [data-path="课程/概率论.md"]').count(),0);assert.equal(await page.locator('.notes-tree').getByText('hidden.md',{exact:true}).count(),0);assert.equal(await page.locator('.notes-tree [data-path="private.png"]').count(),0);
    await page.locator('.notes-tree summary').filter({hasText:'课程'}).click();await page.locator('.notes-tree [data-path="课程/概率论.md"]').waitFor();await ready();await open('中文笔记.md');assert.ok((await editor().textContent()).includes('合成笔记'));
+  });
+  await check('inline-editor-formats-in-one-pane-and-reveals-markers-on-the-active-line',async()=>{
+   await open('单栏笔记.md');await page.getByRole('button',{name:'放大笔记',exact:true}).click();await mode('inline').click();
+   assert.equal(await mode('inline').getAttribute('aria-pressed'),'true');
+   assert.equal(await page.locator('.notes-preview').isVisible(),false);
+   const heading=editor().locator('.note-inline-heading-1');
+   await heading.getByText('单栏标题',{exact:true}).waitFor();
+   assert.equal(await heading.textContent(),'单栏标题');
+   for(const [tag,text]of [['strong','加粗内容'],['em','斜体内容'],['s','删除内容'],['code','行内代码']]){
+    await editor().locator(tag).getByText(text,{exact:true}).waitFor();
+   }
+   assert.equal(await editor().locator('.note-inline-quote').textContent(),'引用内容');
+   assert.equal(await editor().locator('.note-inline-bullet').count(),1);
+   assert.equal(await editor().getByText('**字面源码**',{exact:true}).count(),1);
+   const nativeImage=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+   fs.writeFileSync(path.join(runDir,'notes-inline-native.png'),Buffer.from(nativeImage,'base64'),{flag:'wx'});
+   await heading.click();await editor().getByText('# 单栏标题',{exact:true}).waitFor();
+   await page.keyboard.press('End');await page.keyboard.insertText('修改');
+   await editor().getByText('# 单栏标题修改',{exact:true}).waitFor();
+   await page.keyboard.press('ArrowDown');await heading.getByText('单栏标题修改',{exact:true}).waitFor();
+   assert.equal(await heading.textContent(),'单栏标题修改');
+   assert.equal(fs.readFileSync(path.join(vault,'单栏笔记.md'),'utf8'),inlineSource);
+   await mode('source').click();await editor().focus();await page.keyboard.press('Control+Z');
+   await editor().getByText('# 单栏标题',{exact:true}).waitFor();
+   assert.equal(await mode('source').getAttribute('aria-pressed'),'true');
+   await page.getByRole('button',{name:'还原笔记',exact:true}).click();
+  });
+  await check('inline-checkbox-updates-markdown-and-control-click-opens-notes-safely',async()=>{
+   await mode('inline').click();
+   const checkbox=editor().getByRole('checkbox',{name:'切换任务完成状态',exact:true});
+   await checkbox.click();
+   await page.waitForFunction(()=>document.querySelector('.note-inline-task')?.checked===true);
+   await command('save');await saved();
+   assert.equal(fs.readFileSync(path.join(vault,'单栏笔记.md'),'utf8'),inlineSource.replace('[ ]','[x]'));
+   await mode('source').click();await editor().getByText('- [x] 单栏任务',{exact:true}).waitFor();
+   await editor().focus();await page.keyboard.press('Control+Z');await editor().getByText('- [ ] 单栏任务',{exact:true}).waitFor();
+   await command('save');await saved();
+   await mode('inline').click();
+   await editor().locator('.note-inline-link').getByText('普通链接',{exact:true}).click({modifiers:['Control']});
+   await page.locator('.notes-path').getByText('课程/概率论.md',{exact:true}).waitFor();
+   await editor().getByText('# 概率论',{exact:true}).waitFor();
+   await open('单栏笔记.md');
+   await editor().locator('.note-inline-link').getByText('笔记别名',{exact:true}).click({modifiers:['Control']});
+   await page.locator('.notes-path').getByText('另一个.md',{exact:true}).waitFor();
+   assert.equal(fs.readFileSync(path.join(vault,'单栏笔记.md'),'utf8'),inlineSource);
+   assert.equal(await page.evaluate(()=>window.__inlineUnsafe),undefined);
+   assert.equal(await app.evaluate(()=>global.__noteRequests),0);
+   await mode('source').click();await open('中文笔记.md');
   });
   await check('source-reading-and-split-switches-keep-the-draft-and-undo-history',async()=>{
    const group=page.getByRole('group',{name:'笔记显示方式',exact:true});
@@ -95,7 +145,9 @@ const sources=hashes();
    await edit('# 删除后草稿');await command('refresh');await ready();assert.ok((await editor().textContent()).includes('删除后草稿'));fs.renameSync(path.join(vault,'课程/概率论.md'),path.join(vault,'课程/removed.txt'));await command('save');await status().filter({hasText:'NOT_FOUND'}).waitFor();assert.equal(fs.existsSync(path.join(vault,'课程/概率论.md')),false);await page.locator('.notes-tree [data-path="另一个.md"]').click();await dismiss('discard');await page.locator('.notes-path').getByText('另一个.md',{exact:true}).waitFor();
   });
   await check('one-megabyte-note-load-preview-and-editor-remain-operable',async()=>{
-   const begin=Date.now();await open('长文.md');metrics.largeNoteBytes=fs.statSync(path.join(vault,'长文.md')).size;await page.locator('.notes-preview h1').getByText('长文',{exact:true}).waitFor();metrics.largeOpenAndPreviewMs=Date.now()-begin;await mode('source').click();await editor().click();await page.keyboard.press('Control+Home');await page.keyboard.insertText('修改');await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();await command('save');await saved();assert.ok(fs.readFileSync(path.join(vault,'长文.md'),'utf8').startsWith('修改# 长文'));
+   const begin=Date.now();await open('长文.md');metrics.largeNoteBytes=fs.statSync(path.join(vault,'长文.md')).size;await page.locator('.notes-preview h1').getByText('长文',{exact:true}).waitFor();metrics.largeOpenAndPreviewMs=Date.now()-begin;
+   await mode('inline').click();await editor().locator('.note-inline-heading-1').getByText('长文',{exact:true}).waitFor();
+   await mode('source').click();await editor().click();await page.keyboard.press('Control+Home');await page.keyboard.insertText('修改');await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();await command('save');await saved();assert.ok(fs.readFileSync(path.join(vault,'长文.md'),'utf8').startsWith('修改# 长文'));
   });
   await check('narrow-125-percent-zoom-and-native-capture-show-usable-editor',async()=>{
    await open('另一个.md');await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(820,600);w.webContents.setZoomFactor(1.25);});await page.getByRole('button',{name:'放大笔记',exact:true}).click();await mode('split').click();
@@ -108,12 +160,15 @@ const sources=hashes();
     }
    };
    await checkLayout('row');
+   await mode('inline').click();assert.equal(await surfaces.locator('.notes-preview').isVisible(),false);
+   assert.ok((await surfaces.locator('.notes-editor').boundingBox()).width>300);
+   await mode('split').click();
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(820,820));
    await checkLayout('column');
    const image=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,'notes-820-125-native.png'),Buffer.from(image,'base64'),{flag:'wx'});await page.keyboard.press('Escape');
   });
   await check('disconnect-and-restart-require-new-folder-consent-with-saved-files-intact',async()=>{
-   await command('disconnect');await page.locator('.notes-root').getByText('尚未连接笔记库',{exact:true}).waitFor();assert.equal(await page.locator('.notes-tree button').count(),0);await app.close();await launch();await page.locator('nav [data-id="notes"]').click();await page.locator('.notes-root').getByText('尚未连接笔记库',{exact:true}).waitFor();assert.deepEqual(await page.evaluate(()=>window.workbench.notes('status',{})),{ok:true,data:{connected:false}});await choose();await open('另一个.md');assert.ok((await editor().textContent()).includes('保存后继续'));assert.equal(await mode('split').getAttribute('aria-pressed'),'true');assert.equal(await app.evaluate(()=>global.__noteRequests),0);
+   await mode('inline').click();await command('disconnect');await page.locator('.notes-root').getByText('尚未连接笔记库',{exact:true}).waitFor();assert.equal(await page.locator('.notes-tree button').count(),0);await app.close();await launch();await page.locator('nav [data-id="notes"]').click();await page.locator('.notes-root').getByText('尚未连接笔记库',{exact:true}).waitFor();assert.deepEqual(await page.evaluate(()=>window.workbench.notes('status',{})),{ok:true,data:{connected:false}});await choose();await open('另一个.md');assert.ok((await editor().textContent()).includes('保存后继续'));assert.equal(await mode('inline').getAttribute('aria-pressed'),'true');assert.equal(await app.evaluate(()=>global.__noteRequests),0);
   });
   await check('explicit-native-discard-closes-without-a-second-unload-block',async()=>{
    await edit('# 明确放弃退出');const closed=page.waitForEvent('close');await app.evaluate(({dialog,BrowserWindow})=>{dialog.showMessageBoxSync=()=>1;BrowserWindow.getAllWindows()[0].close();});await closed;assert.equal(fs.readFileSync(path.join(vault,'另一个.md'),'utf8'),'# 保存后继续');

@@ -358,7 +358,21 @@ body:has(#notice:not(:empty)) #workspace { height: calc(100dvh - 100px); }
   .notes-surfaces[data-mode="split"] .notes-preview { border-inline-start:0; border-top:1px solid #e0e6ea; }
 }
 .notes-preview pre { white-space:pre-wrap; }.notes-preview table { border-collapse:collapse; }.notes-preview td,.notes-preview th { border:1px solid #dde3e7; padding:4px; }
-.notes-surfaces[data-mode="source"] .notes-preview,.notes-surfaces[data-mode="preview"] .notes-editor { display:none; }
+.notes-surfaces:is([data-mode="source"],[data-mode="inline"]) .notes-preview,.notes-surfaces[data-mode="preview"] .notes-editor { display:none; }
+.notes-surfaces[data-mode="inline"] .cm-scroller { font-family:inherit; }
+.notes-surfaces[data-mode="inline"] .cm-content { max-width:78ch; width:100%; margin-inline:auto; padding:12px 16px; font-size:14px; line-height:1.65; }
+.notes-surfaces[data-mode="inline"] .cm-gutters { display:none; }
+.notes-surfaces[data-mode="inline"] .cm-editor:not(.cm-focused) .cm-activeLine { background:transparent; }
+.notes-surfaces[data-mode="inline"] .note-inline-heading { font-weight:650; }
+.notes-surfaces[data-mode="inline"] .note-inline-heading span:not(.note-inline-link) { text-decoration:none; }
+.notes-surfaces[data-mode="inline"] .cm-line.note-inline-heading-1 { font-size:1.65em; }
+.notes-surfaces[data-mode="inline"] .cm-line.note-inline-heading-2 { font-size:1.4em; }
+.notes-surfaces[data-mode="inline"] .cm-line.note-inline-heading-3 { font-size:1.2em; }
+.notes-surfaces[data-mode="inline"] .cm-line.note-inline-quote { box-shadow:inset 2px 0 #bacbd4; padding-inline-start:10px; color:#52616b; }
+.note-inline-bullet { display:inline-block; margin-inline:3px 8px; }
+.note-inline-task { width:1em; height:1em; margin:0 3px; vertical-align:-.12em; accent-color:#147c73; }
+.note-inline-code { padding-inline:.2em; border-radius:3px; background:#eef2f5; }
+.note-inline-link { color:#326f9a; text-decoration:underline; }
 .note-link { color:#326f9a; text-decoration:underline; }.note-resource { color:#75808a; }
 .notes-leave-dialog { border:1px solid #d2dbe0; border-radius:8px; padding:20px; max-width:calc(100vw - 24px); }
 .notes-leave-dialog::backdrop { background:#15232f55; }.notes-leave-dialog button { margin:4px; }
