@@ -17,7 +17,7 @@ function checkOriginals(stage){for(const record of manifest.records){const now=r
  const runtime=prepare(),profile=path.join(runDir,'profile'),env={...process.env,P3_USER_DATA:profile};delete env.ELECTRON_RUN_AS_NODE;
  const command=name=>page.locator(`[data-note="${name}"]`).click(),editor=()=>page.locator('.notes-editor .cm-content'),status=()=>page.locator('.notes-status');
  const ready=()=>page.waitForFunction(()=>!document.querySelector('[data-note="pick"]').disabled),current=name=>page.waitForFunction(name=>document.querySelector('.notes-path').textContent===name,name);
- const mode=value=>page.getByLabel('笔记显示方式',{exact:true}).selectOption(value);
+ const mode=value=>page.locator(`[data-note-mode="${value}"]`).click();
  const launch=async()=>{app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();page.on('pageerror',()=>errors.push('renderer-pageerror'));await page.waitForFunction(()=>!document.querySelector('#app').inert);await page.context().setOffline(true);await app.evaluate(({session,BrowserWindow})=>{global.__sampleNetwork=0;session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_r,reply)=>{global.__sampleNetwork++;reply({cancel:true});});BrowserWindow.getAllWindows()[0].setSize(1440,900);});await page.locator('[data-action="home"]').click();await page.locator('#home [data-action="preset"][data-id="notes"]').click();await page.getByRole('button',{name:'放大笔记',exact:true}).click();};
  const choose=async vault=>{await app.evaluate(({dialog},vault)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[vault]});},vault);await command('pick');await ready();};
  const open=async name=>{

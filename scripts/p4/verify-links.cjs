@@ -10,7 +10,7 @@ const hashes=()=>Object.fromEntries(hashFiles.map(file=>[file,createHash('sha256
 (async()=>{
  const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
  const ready=()=>page.waitForFunction(()=>!document.querySelector('[data-note="pick"]').disabled);
- const command=name=>page.locator(`[data-note="${name}"]`).click(),mode=value=>page.getByLabel('笔记显示方式',{exact:true}).selectOption(value),status=()=>page.locator('.notes-status'),link=text=>page.locator('.notes-preview .note-link').filter({hasText:text});
+ const command=name=>page.locator(`[data-note="${name}"]`).click(),mode=value=>page.locator(`[data-note-mode="${value}"]`).click(),status=()=>page.locator('.notes-status'),link=text=>page.locator('.notes-preview .note-link').filter({hasText:text});
  const open=async name=>{await page.locator(`.notes-tree [data-path="${name}"]`).click();await page.waitForFunction(name=>document.querySelector('.notes-path').textContent===name,name);await ready();};
  const current=name=>page.waitForFunction(name=>document.querySelector('.notes-path').textContent===name,name);
  const goHome=async()=>{await open('起点.md');await mode('preview');};
@@ -21,10 +21,14 @@ const hashes=()=>Object.fromEntries(hashFiles.map(file=>[file,createHash('sha256
   page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));await page.waitForSelector('.module-entry',{state:'attached'});await page.waitForFunction(()=>!document.querySelector('#app').inert);await page.context().setOffline(true);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,900));await page.locator('#home [data-action="preset"][data-id="notes"]').click();await page.getByRole('button',{name:'放大笔记',exact:true}).click();
   await app.evaluate(({dialog},vault)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[vault]});},vault);await command('pick');await ready();await open('起点.md');
   await check('source-mode-does-not-read-attachments-and-code-fences-remain-literal',async()=>{
-   assert.equal(await app.evaluate(()=>global.__resources),0);assert.equal(await page.locator('.notes-preview .note-link').filter({hasText:'代码内容'}).count(),0);assert.equal(await page.locator('.notes-preview .note-link').filter({hasText:'代码块'}).count(),0);assert.equal(fs.readFileSync(path.join(vault,'起点.md'),'utf8'),source);await mode('preview');await link('唯一别名').waitFor();
+   assert.equal(await app.evaluate(()=>global.__resources),0);assert.equal(await page.locator('.notes-preview > *').count(),0);
+   assert.equal(fs.readFileSync(path.join(vault,'起点.md'),'utf8'),source);await mode('preview');await link('唯一别名').waitFor();
+   assert.equal(await link('代码内容').count(),0);assert.equal(await link('代码块').count(),0);
   });
   await check('normal-markdown-link-navigates-and-scrolls-to-heading-with-relative-return',async()=>{
-   const scroll=await page.evaluate(()=>scrollY);await link('普通链接').click();await current('课程/目标.md');await page.locator('.note-heading-target').getByText('目标标题',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>scrollY),scroll);await link('返回起点').click();await current('起点.md');
+   await mode('split');const scroll=await page.evaluate(()=>scrollY);await link('普通链接').click();await current('课程/目标.md');await page.locator('.note-heading-target').getByText('目标标题',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>scrollY),scroll);
+   assert.equal(await page.locator('[data-note-mode="split"]').getAttribute('aria-pressed'),'true');
+   await link('返回起点').click();await current('起点.md');await mode('preview');
   });
   await check('wiki-alias-qualified-path-and-keyboard-enter-navigate',async()=>{
    await link('唯一别名').focus();await page.keyboard.press('Enter');await current('唯一.md');await link('回起点').click();await current('起点.md');await link('明确路径').click();await current('课程/目标.md');await page.locator('.note-heading-target').waitFor();await goHome();

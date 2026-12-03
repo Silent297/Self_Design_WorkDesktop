@@ -2,10 +2,28 @@ import {EditorView,basicSetup} from 'codemirror';
 import {markdown} from '@codemirror/lang-markdown';
 import {noteMarkdown} from './note-markdown.js';
 
+const viewModeKey='workbench.notes.viewMode';
+
 export function mountNotes(body){
  body.classList.add('notes-body');
- body.innerHTML='<div class="notes-toolbar"><button data-note="pick">选择笔记文件夹</button><button data-note="disconnect" disabled>断开</button><button data-note="refresh" disabled>刷新文件树</button><span class="notes-root">尚未连接笔记库</span></div><p class="notes-status" role="status">请选择目录。手动保存：Ctrl+S；关闭模块会保留当前草稿。</p><div class="notes-work"><aside class="notes-sidebar"><form class="notes-search"><input aria-label="搜索笔记" placeholder="文件名或正文" maxlength="200" disabled><button type="submit" disabled>搜索</button><button type="button" data-note="clear-search" disabled>清除</button></form><div class="notes-tree" aria-label="笔记文件树"></div></aside><section class="notes-document"><div class="notes-document-bar"><span class="notes-path">未打开文件</span><button data-note="save" disabled>保存</button><button data-note="reload" disabled>重新读取</button><select aria-label="笔记显示方式"><option value="source">编辑</option><option value="split">编辑与预览</option><option value="preview">预览</option></select></div><div class="notes-surfaces" data-mode="source"><div class="notes-editor" aria-label="Markdown 源码编辑器"></div><article class="notes-preview" aria-label="Markdown 预览"></article></div></section></div>';
+ body.innerHTML=`<div class="notes-toolbar"><button data-note="pick">选择笔记文件夹</button><button data-note="disconnect" disabled>断开</button><button data-note="refresh" disabled>刷新文件树</button><span class="notes-root">尚未连接笔记库</span></div>
+ <p class="notes-status" role="status">请选择目录。手动保存：Ctrl+S；关闭模块会保留当前草稿。</p>
+ <div class="notes-work">
+  <aside class="notes-sidebar"><form class="notes-search"><input aria-label="搜索笔记" placeholder="文件名或正文" maxlength="200" disabled><button type="submit" disabled>搜索</button><button type="button" data-note="clear-search" disabled>清除</button></form><div class="notes-tree" aria-label="笔记文件树"></div></aside>
+  <section class="notes-document">
+   <div class="notes-document-bar">
+    <span class="notes-path">未打开文件</span><button data-note="save" disabled>保存</button><button data-note="reload" disabled>重新读取</button>
+    <div class="notes-view-modes" role="group" aria-label="笔记显示方式">
+     <button type="button" data-note-mode="source" aria-pressed="true" title="编辑 Markdown 源码">源码</button>
+     <button type="button" data-note-mode="split" aria-pressed="false" title="边编辑边看渲染效果">即时预览</button>
+     <button type="button" data-note-mode="preview" aria-pressed="false" title="阅读渲染后的笔记">阅读</button>
+    </div>
+   </div>
+   <div class="notes-surfaces" data-mode="source"><div class="notes-editor" aria-label="Markdown 源码编辑器"></div><article class="notes-preview" aria-label="Markdown 预览" tabindex="0"></article></div>
+  </section>
+ </div>`;
  const node=selector=>body.querySelector(selector),status=node('.notes-status'),tree=node('.notes-tree'),preview=node('.notes-preview');
+ const surfaces=node('.notes-surfaces'),modeGroup=node('.notes-view-modes'),modeButtons=[...modeGroup.querySelectorAll('button')];
  const notices=document.createElement('div');notices.className='notes-notices';notices.innerHTML='<p class="notes-external" role="status"></p><p class="notes-recovery" role="status"></p><div><button data-note="check">检查外部变更</button><button data-note="recover">恢复草稿…</button></div>';status.after(notices);
  let connection=null,current=null,savedText='',busy=false,loading=false,request=null,previewTimer=null,disposed=false;
  let checkpointTimer=null,checkpointSignature=null,checking=false;
@@ -16,6 +34,7 @@ export function mountNotes(body){
  const api=(method,input)=>{const pending=apiQueue.catch(()=>{}).then(async()=>{const r=await window.workbench.notes(method,input);if(!r.ok){const e=Error(`${r.error.message} (${r.error.code})`);e.code=r.error.code;throw e;}return r.data;});apiQueue=pending;return pending;};
  function updateControls(){
   for(const button of body.querySelectorAll('button'))button.disabled=busy||(!connection&&button.dataset.note!=='pick');
+  for(const button of modeButtons)button.disabled=busy||!current;
   node('[data-note="save"]').disabled=busy||!dirty();node('[data-note="reload"]').disabled=busy||!current;
   node('.notes-search input').disabled=busy||!connection;view.dom.inert=busy||!current;tree.inert=busy;
   node('.notes-path').textContent=current?`${current.path}${dirty()?' · 未保存':''}`:'未打开文件';
@@ -48,10 +67,28 @@ export function mountNotes(body){
    if(choice==='drop'){await run(()=>api('dropDraft',{token:connection.token,path:selected}));await refreshRecoveries();return;}
    if(choice!=='restore')return;
    await run(async()=>{let note;try{note=await api('read',{token:connection.token,path:draft.path});}catch(e){if(e.code!=='NOT_FOUND')throw e;note={path:draft.path,encoding:'恢复副本',newline:'未知'};}
+    if(surfaces.dataset.mode==='preview')setViewMode('source');
     install({...note,sha256:draft.baseHash,body:draft.baseBody});loading=true;view.dispatch({changes:{from:0,to:view.state.doc.length,insert:draft.body}});loading=false;renderPreview();updateControls();await markDraft();report('已恢复到编辑器；原文件未写入。');});await checkpoint();await inspectExternal();
   }catch(e){node('.notes-recovery').textContent='恢复失败，副本保留：'+e.message;}
  }
- function renderPreview(){clearTimeout(previewTimer);const version=++generation;preview.innerHTML=md.render(view.state.doc.toString());if(current&&node('.notes-surfaces').dataset.mode!=='source')hydrateImages(version,connection.token,current.path);}
+ function renderPreview(){
+  clearTimeout(previewTimer);
+  previewTimer=null;
+  const version=++generation;
+  if(!current||surfaces.dataset.mode==='source'){preview.replaceChildren();return;}
+  const scrollTop=preview.scrollTop;
+  preview.innerHTML=md.render(view.state.doc.toString());
+  preview.scrollTop=scrollTop;
+  void hydrateImages(version,connection.token,current.path);
+ }
+ function setViewMode(mode){
+  const previous=surfaces.dataset.mode;
+  if(previous===mode||!modeButtons.some(button=>button.dataset.noteMode===mode))return;
+  surfaces.dataset.mode=mode;
+  for(const button of modeButtons)button.setAttribute('aria-pressed',String(button.dataset.noteMode===mode));
+  if(previous==='source'||mode==='source'||previewTimer!==null)renderPreview();
+  if(mode!=='preview')view.requestMeasure();
+ }
  async function hydrateImages(version,token,from){
   let count=0,total=0;
   const valid=()=>version===generation&&connection?.token===token&&current?.path===from;
@@ -70,6 +107,7 @@ export function mountNotes(body){
  function locateHeading(fragment){
   if(!fragment)return;const heading=[...preview.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(n=>n.textContent.trim()===fragment||n.textContent.trim().toLowerCase().replace(/\s+/g,'-')===fragment.toLowerCase());
   if(!heading){report('已打开文件，但未找到标题：'+fragment);return;}
+  preview.querySelector('.note-heading-target')?.classList.remove('note-heading-target');
   preview.scrollTop+=heading.getBoundingClientRect().top-preview.getBoundingClientRect().top;heading.classList.add('note-heading-target');
  }
  function guardModal(dialog){dialog.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation();});return dialog;}
@@ -86,18 +124,19 @@ export function mountNotes(body){
    if(result.type==='image'){
     const target=from.split('/').slice(0,-1).map(()=>'..').concat(path).join('/'),image=await run(()=>api('resource',{token,from,target,kind:'markdown'})),dialog=guardModal(document.createElement('dialog'));dialog.className='notes-image-dialog';const title=document.createElement('p');title.textContent=image.path;const img=document.createElement('img');img.alt=image.path;img.src=image.dataUrl;const close=document.createElement('button');close.textContent='关闭';close.onclick=()=>dialog.close();dialog.append(title,img,close);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();return;
    }
-   if(await open(path)){if(result.fragment){node('[aria-label="笔记显示方式"]').value='preview';node('.notes-surfaces').dataset.mode='preview';renderPreview();locateHeading(result.fragment);}}
+   if(await open(path))locateHeading(result.fragment);
   }catch(e){report(e.message);}
  }
  preview.addEventListener('click',event=>{const link=event.target.closest('.note-link[data-note-target]');if(link){event.preventDefault();followLink(link);}});
  preview.addEventListener('keydown',event=>{const link=event.target.closest('.note-link[data-note-target]');if(link&&(event.key==='Enter'||event.key===' ')){event.preventDefault();followLink(link);}});
  const extensions=[basicSetup,markdown(),EditorView.updateListener.of(update=>{
   if(!update.docChanged||loading)return;generation++;request=null;updateControls();report(dirty()?'有未保存的修改；Ctrl+S 保存。':'内容未变化。');
-  clearTimeout(previewTimer);previewTimer=setTimeout(renderPreview,150);markDraft().catch(e=>report(e.message));
+  if(surfaces.dataset.mode!=='source'){clearTimeout(previewTimer);previewTimer=setTimeout(renderPreview,150);}
+  markDraft().catch(e=>report(e.message));
   clearTimeout(checkpointTimer);if(dirty()){node('.notes-recovery').textContent='正在等待本地草稿暂存…';checkpointTimer=setTimeout(checkpoint,500);}else dropCheckpoint().catch(e=>{node('.notes-recovery').textContent='草稿清理失败：'+e.message;});
  })];
  const view=new EditorView({doc:'',extensions,parent:node('.notes-editor')});
- function install(note){clearTimeout(checkpointTimer);checkpointSignature=null;node('.notes-external').textContent='';node('.notes-recovery').textContent='';loading=true;current=note;savedText=normalized(note.body);request=null;view.setState(view.state.constructor.create({doc:savedText,extensions}));loading=false;renderPreview();updateControls();}
+ function install(note){clearTimeout(checkpointTimer);checkpointSignature=null;node('.notes-external').textContent='';node('.notes-recovery').textContent='';loading=true;current=note;savedText=normalized(note.body);request=null;view.setState(view.state.constructor.create({doc:savedText,extensions}));loading=false;preview.scrollTop=0;renderPreview();updateControls();}
  async function run(fn){if(busy)return;busy=true;updateControls();try{return await fn();}finally{busy=false;updateControls();}}
  async function save(){
   if(!current||busy)return false;if(!dirty())return true;
@@ -155,7 +194,12 @@ export function mountNotes(body){
   for(const item of result.matches){const button=document.createElement('button');button.type='button';button.dataset.path=item.path;button.textContent=`${item.path}${item.line?' : '+item.line:''} — ${item.excerpt}`;button.onclick=()=>open(item.path);tree.append(button);}
   report(`${result.matches.length} 条结果${result.truncated?'；达到搜索上限，结果未完整':''}${result.skipped?'；跳过 '+result.skipped+' 个不可读文件':''}。`);
  });}catch(e){report(e.message);}};
- node('[aria-label="笔记显示方式"]').onchange=event=>{node('.notes-surfaces').dataset.mode=event.target.value;renderPreview();view.requestMeasure();};
+ modeGroup.addEventListener('click',event=>{
+  const button=event.target.closest('[data-note-mode]');
+  if(!button||button.disabled)return;
+  setViewMode(button.dataset.noteMode);
+  try{localStorage.setItem(viewModeKey,button.dataset.noteMode);}catch{/* The mode still works in the current window. */}
+ });
 async function refreshFromApprovedOperation(){
  if(disposed||busy||!connection||document.querySelector('dialog[open]'))return;
  const token=connection.token,path=current?.path??null;
@@ -184,5 +228,6 @@ const offNotesChanged=window.workbench?.onNotesChanged?.(notesChanged);
   if(dirty()||busy){report('请先保存或放弃草稿，并等待笔记操作结束后刷新。');event.preventDefault();event.returnValue=false;return;}
   disposed=true;clearInterval(poll);clearTimeout(checkpointTimer);clearTimeout(previewTimer);window.removeEventListener('focus',focus);offNotesChanged?.();resize.disconnect();document.removeEventListener('keydown',keyboard);view.destroy();
  });
+ try{setViewMode(localStorage.getItem(viewModeKey));}catch{/* Use the initial source view when storage is unavailable. */}
  updateControls();return {get dirty(){return dirty();},get disposed(){return disposed;}};
 }
