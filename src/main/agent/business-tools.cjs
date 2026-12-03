@@ -4,6 +4,7 @@
 const { createHash } = require('node:crypto');
 const fs = require('node:fs'), path = require('node:path');
 const { fail, object, canonical } = require('../time/rules.cjs');
+const { scheduleCounts, todoIsDone } = require('../time/todo-retention.cjs');
 const ensure = (condition, code) => { if (!condition) fail(code); };
 const digest = value => createHash('sha256').update(canonical(value)).digest('hex');
 const MAX_CHANGES = 128, MAX_OUTPUT = 64 * 1024, MAX_RECEIPT = 128 * 1024, MAX_RECEIPT_TOTAL = 8 * 1024 * 1024, MAX_RECEIPTS = 2048;
@@ -12,6 +13,14 @@ const OPS = new Set(['create', 'update', 'delete']);
 const FORBIDDEN = new Set(['approve', 'approved', 'approval', 'execute', 'executed', 'undo', 'sandbox_permissions',
   'sessionid', 'hostid', 'grantid', 'grant', 'status', 'path', 'root', 'token', 'sql', 'eval', 'requestid']);
 const schema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const timeChange = schema({
+  entityType: { type: 'string', enum: ['course', 'todo', 'schedule'] },
+  op: { type: 'string', enum: ['create', 'update', 'delete'] },
+  entityId: { type: 'string', description: 'Existing entity ID for update or delete. Omit for create.' },
+  baseVersion: { type: 'integer', minimum: 1, description: 'Current version for update or delete. Omit for create.' },
+  after: { type: 'object', additionalProperties: true, description: 'Fields to create or update. A schedule create needs todoId, date (YYYY-MM-DD), startPeriod, endPeriod, and optionally startTime and endTime (HH:mm). Omit for delete.' },
+}, ['entityType', 'op']);
+const timeChanges = (minItems = 1) => ({ type: 'array', maxItems: MAX_CHANGES, minItems, items: timeChange });
 const spec = (name, description, properties, required) => ({
   name, description, parameters: schema(properties, required),
   output: { schema: { type: 'object', additionalProperties: true } },
@@ -21,16 +30,17 @@ const TOOL_SPECS = Object.freeze([
     { semesterId: { type: 'string' } }, []),
   spec('time_read_courses', 'Read bounded courses in the authorized semester/time range (logical id time.readCourses).',
     { semesterId: { type: 'string' }, week: { type: 'integer', minimum: 1, maximum: 30 } }, []),
-  spec('time_read_todos', 'Read bounded todos in the authorized semester, excluding the todo recycle bin (logical id time.readTodos).',
-    { semesterId: { type: 'string' }, type: { type: 'string', enum: ['normal', 'routine', 'undated'] } }, []),
+  spec('time_read_todos', 'Read bounded todos outside the recycle bin. Use status incomplete to plan outstanding tasks; effectiveDone accounts for linked schedules.',
+    { semesterId: { type: 'string' }, type: { type: 'string', enum: ['normal', 'routine', 'undated'] },
+      status: { type: 'string', enum: ['incomplete', 'completed'] } }, []),
   spec('time_read_schedules', 'Read bounded schedules in the authorized semester/date range (logical id time.readSchedules).',
     { semesterId: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } }, []),
   spec('time_free_slots', 'Read free slots inside the authorized semester/date range (logical id time.freeSlots).',
     { semesterId: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, granularityMinutes: { type: 'integer', minimum: 5, maximum: 240 } }, ['from', 'to']),
   spec('time_propose_changes', 'Create an unapproved pending proposal. Never changes business data (logical id time.proposeChanges).',
-    { semesterId: { type: 'string' }, changes: { type: 'array', maxItems: MAX_CHANGES, minItems: 1, items: { type: 'object' } } }, ['changes']),
+    { semesterId: { type: 'string' }, changes: timeChanges() }, ['changes']),
   spec('time_revise_proposal', 'Revise an unapproved pending proposal and invalidate any prior approval (logical id proposal.revise).',
-    { id: { type: 'string' }, expectedRevision: { type: 'integer', minimum: 1 }, changes: { type: 'array', maxItems: MAX_CHANGES, minItems: 1, items: { type: 'object' } } }, ['id', 'expectedRevision', 'changes']),
+    { id: { type: 'string' }, expectedRevision: { type: 'integer', minimum: 1 }, changes: timeChanges() }, ['id', 'expectedRevision', 'changes']),
   spec('time_get_proposal', 'Read an owned proposal and its safe preview; never approves or executes (logical id proposal.get).',
     { id: { type: 'string' } }, ['id']),
   spec('notes_list', 'List only explicitly selected note files and their hashes (logical id notes.list).', {}, []),
@@ -45,11 +55,11 @@ const TOOL_SPECS = Object.freeze([
     { id: { type: 'string' } }, ['id']),
   spec('workbench_propose_mixed', 'Create one pending proposal containing time changes and explicitly authorized note updates; never writes (logical id workbench.proposeMixed).',
     { semesterId: { type: 'string' },
-      timeChanges: { type: 'array', minItems: 0, maxItems: MAX_CHANGES, items: { type: 'object' } },
+      timeChanges: timeChanges(0),
       files: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object' } } }, ['timeChanges', 'files']),
   spec('workbench_revise_mixed', 'Replace a pending mixed proposal with time changes and authorized note updates; invalidates prior approval.',
     { id: { type: 'string' }, expectedRevision: { type: 'integer', minimum: 1 },
-      timeChanges: { type: 'array', minItems: 0, maxItems: MAX_CHANGES, items: { type: 'object' } },
+      timeChanges: timeChanges(0),
       files: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object' } } }, ['id', 'expectedRevision', 'timeChanges', 'files']),
 ]);
 const byName = new Map(TOOL_SPECS.map(item => [item.name, item]));
@@ -492,9 +502,14 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
         const limited = capped(courses);
         value = { semesterId: grant.semesterId, revision: state.revision, source: 'time.workbench', courses: limited.values, truncated: limited.truncated };
       } else if (name === 'time_read_todos') {
-        exact(input, ['semesterId', 'type']); ensure(input.semesterId === undefined || input.semesterId === grant.semesterId, 'PERMISSION_DENIED');
+        exact(input, ['semesterId', 'type', 'status']); ensure(input.semesterId === undefined || input.semesterId === grant.semesterId, 'PERMISSION_DENIED');
         if (input.type !== undefined) ensure(['normal', 'routine', 'undated'].includes(input.type), 'VALIDATION_ERROR');
-        const limited = capped(state.todos.filter(t => input.type === undefined || t.todoType === input.type));
+        if (input.status !== undefined) ensure(['incomplete', 'completed'].includes(input.status), 'VALIDATION_ERROR');
+        const counts = scheduleCounts(state.schedules);
+        const matching = state.todos.filter(todo => input.type === undefined || todo.todoType === input.type)
+          .map(todo => ({ ...todo, effectiveDone: todoIsDone(todo, counts.get(todo.id)) }))
+          .filter(todo => input.status === undefined || todo.effectiveDone === (input.status === 'completed'));
+        const limited = capped(matching);
         value = { semesterId: grant.semesterId, revision: state.revision, source: 'time.workbench', todos: limited.values, truncated: limited.truncated };
       } else if (name === 'time_read_schedules') {
         exact(input, ['semesterId', 'from', 'to']); ensure(input.semesterId === undefined || input.semesterId === grant.semesterId, 'PERMISSION_DENIED');

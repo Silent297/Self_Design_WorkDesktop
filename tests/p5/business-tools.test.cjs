@@ -63,9 +63,33 @@ test('Agent todo reads exclude aged completions before capping results', async t
   assert.equal(after.revision, before.revision);
   assert.equal(after.truncated, false);
   assert.deepEqual(new Set(after.todos.map(item => item.title)), new Set(['recent-completion', 'incomplete']));
+  const open = await f.broker.execute(ctx, 'time_read_todos', { status: 'incomplete' });
+  assert.deepEqual(open.todos.map(item => [item.title, item.effectiveDone]), [['incomplete', false]]);
   const schedules = await f.broker.execute(ctx, 'time_read_schedules', { from: '2026-09-07', to: '2026-09-07' });
   assert.equal(schedules.schedules[0].todoId, linked);
   assert.equal(f.app.trusted.read({ semesterId: f.semester.id }).data.todos.length, 503);
+});
+
+test('Agent can select incomplete todos using the completion of linked schedules', async t => {
+  const f = makeFixture();
+  t.after(() => f.app.close());
+  const base = context({ id: 'host-effective-done', sessions: [`session-${randomUUID()}`] });
+  const ctx = { ...base, callId: 'call-effective-done' };
+  const [finished, reopened] = [randomUUID(), randomUUID()];
+  const todo = (entityId, title, done) => ({ entityType: 'todo', op: 'create', entityId, after: { title, done } });
+  const schedule = (todoId, startPeriod, done) => ({ entityType: 'schedule', op: 'create', after: {
+    todoId, date: '2026-09-07', startPeriod, endPeriod: startPeriod, done } });
+  const state = f.app.trusted.read({ semesterId: f.semester.id }).data;
+  assert.equal(f.app.trusted.mutate({ semesterId: f.semester.id, expectedRevision: state.revision, idempotencyKey: randomUUID(),
+    changes: [todo(finished, 'finished via schedule', false), todo(reopened, 'still open via schedule', true),
+      schedule(finished, 1, true), schedule(reopened, 2, false)] }).ok, true);
+  await f.broker.authorize({ ...base, semesterId: f.semester.id, serviceEpoch: 0, from: '2026-09-07', to: '2026-12-31',
+    notePaths: [], modelScope: 'synthetic' });
+  const open = await f.broker.execute(ctx, 'time_read_todos', { status: 'incomplete' });
+  const closed = await f.broker.execute(ctx, 'time_read_todos', { status: 'completed' });
+  assert.deepEqual(open.todos.map(todo => [todo.id, todo.effectiveDone]), [[reopened, false]]);
+  assert.deepEqual(closed.todos.map(todo => [todo.id, todo.effectiveDone]), [[finished, true]]);
+  assert.equal((await f.broker.execute(ctx, 'time_read_todos', { status: 'invalid' })).error.code, 'VALIDATION_ERROR');
 });
 
 test('business tools default deny, bound reads, and only pending proposals', async () => {
@@ -81,6 +105,9 @@ test('business tools default deny, bound reads, and only pending proposals', asy
     ].sort());
     assert.equal(TOOL_SPECS.some(item => /approve|execute|undo/.test(item.name)), false);
     for (const definition of TOOL_SPECS) assert.ok(Array.isArray(definition.parameters.required), definition.name);
+    const changeShape = TOOL_SPECS.find(item => item.name === 'time_propose_changes').parameters.properties.changes.items;
+    assert.deepEqual(changeShape.required, ['entityType', 'op']);
+    assert.ok(changeShape.properties.after && !changeShape.additionalProperties);
     const grant = await f.broker.authorize({ ...base, semesterId: f.semester.id, serviceEpoch: 0, from: '2026-09-07', to: '2026-12-31', notePaths: [], modelScope: 'synthetic' });
     assert.equal(grant.granted, true);
     assert.equal((await f.broker.execute(ctx, 'time_read_semester', {})).semesterId, f.semester.id);
