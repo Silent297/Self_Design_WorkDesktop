@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {randomUUID}=require('node:crypto');
+const {DatabaseSync}=require('node:sqlite');
 const {testDirectory}=require('../p2/test-directory.cjs');
 const {createDesktopTime}=require('../../src/main/time/desktop.cjs');
 const good=result=>{assert.equal(result.ok,true,JSON.stringify(result));return result.data;};
@@ -71,6 +72,82 @@ test('desktop time: selected-week badges and uncapped scores are derived, not pe
  assert.equal(a.todos.normal[0].scores.priority,115);assert.equal(a.todos.normal[0].scores.urgency,130);assert.equal(a.todos.normal[0].scheduledInWeek,true);
  const b=good(svc.call('snapshot',{semesterId:a.state.semester.id,today:'2026-11-12',sortBy:'priority',week:2}));
  assert.equal(b.todos.normal[0].scheduledInWeek,false);assert.equal(b.state.revision,before);assert.equal(Object.hasOwn(b.state.todos[0],'scheduledInWeek'),false);
+});
+test('todo recycle bin uses effective completion and keeps the weekly history', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 12, 12) });
+  const svc = setup(t);
+  seed(svc);
+  const snapshot = day => good(svc.call('snapshot', { today: `2026-11-${day}`, sortBy: 'priority', week: 1 }));
+  const [direct, scheduled, routine, incomplete, first, last, repeat] = Array.from({ length: 7 }, () => randomUUID());
+  const todo = (entityId, after) => ({ entityType: 'todo', entityId, op: 'create', after });
+  const schedule = (entityId, todoId, startPeriod, done) => ({ entityType: 'schedule', entityId, op: 'create',
+    after: { todoId, date: '2026-11-12', startPeriod, endPeriod: startPeriod, done } });
+  good(mutate(svc, [todo(direct, { title: '直接完成', done: true }), todo(scheduled, { title: '日程完成', todoType: 'undated' }),
+    todo(routine, { title: '每日练习', todoType: 'routine' }), todo(incomplete, { title: '未完成', dueDate: '2026-10-01' }),
+    schedule(first, scheduled, 1, true), schedule(last, scheduled, 2, false), schedule(repeat, routine, 3, true)]));
+  assert.equal(snapshot('20').todos.undated[0].effectiveDone, false);
+  const update = (entityType, entityId, baseVersion, after) => good(mutate(svc, [{ entityType, entityId, baseVersion, op: 'update', after }]));
+  update('schedule', last, 1, { done: true });
+  assert.equal(snapshot('19').todoTrash.length, 0);
+  const aged = snapshot('20');
+  assert.deepEqual(new Set(aged.todoTrash.map(item => item.id)), new Set([direct, scheduled]));
+  assert.ok(aged.todoTrash.every(item => item.completion.date === '2026-11-12'));
+  assert.deepEqual(aged.todos.normal.map(item => item.id), [incomplete]);
+  assert.deepEqual(aged.todos.routine.map(item => item.id), [routine]);
+  assert.deepEqual(aged.todos.undated, []);
+  assert.equal(aged.blocks.length, 3);
+  assert.equal(aged.state.todos.length, 4);
+
+  t.mock.timers.setTime(new Date(2026, 10, 20, 12).getTime());
+  update('todo', direct, 1, { pinned: true });
+  assert.equal(snapshot('20').todoTrash.find(item => item.id === direct).completion.date, '2026-11-12');
+  update('todo', direct, 2, { done: false });
+  update('schedule', last, 2, { failed: true });
+  assert.equal(snapshot('20').todoTrash.length, 0);
+  update('todo', direct, 3, { done: true });
+  update('schedule', last, 3, { done: true });
+  assert.equal(snapshot('27').todoTrash.length, 0);
+  assert.ok(snapshot('28').todoTrash.every(item => item.completion.date === '2026-11-20'));
+  assert.equal(snapshot('28').todoTrash.length, 2);
+});
+
+test('todo recycle bin backfills dated legacy completions and gives uncertain ones a grace period', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 10, 12) });
+  const filename = path.join(testDirectory('legacy-todo-completion-'), 'time.sqlite');
+  let svc = createDesktopTime(filename);
+  const first = seed(svc);
+  const [direct, dated, schedule, undated] = Array.from({ length: 4 }, () => randomUUID());
+  good(mutate(svc, [
+    { entityType: 'todo', entityId: direct, op: 'create', after: { title: '已知完成', done: true } },
+    { entityType: 'todo', entityId: dated, op: 'create', after: { title: '已知日程完成' } },
+    { entityType: 'schedule', entityId: schedule, op: 'create', after: {
+      todoId: dated, date: '2026-11-12', startPeriod: 1, endPeriod: 1, done: true } },
+  ]));
+  t.mock.timers.setTime(new Date(2026, 10, 18, 12).getTime());
+  good(mutate(svc, [{ entityType: 'todo', entityId: direct, baseVersion: 1, op: 'update', after: { title: '编辑标题不重置完成日期' } }]));
+  const second = seed(svc);
+  good(mutate(svc, [{ entityType: 'todo', entityId: undated, op: 'create', after: { title: '无可靠历史', done: true } }]));
+  const revisions = [first, second].map(s => good(svc.state({ semesterId: s.id })).revision);
+  svc.close();
+
+  const db = new DatabaseSync(filename);
+  db.exec(`ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
+    DELETE FROM schema_migrations WHERE version=5; PRAGMA user_version=4;`);
+  db.prepare('DELETE FROM executions WHERE semester_id=?').run(second.id);
+  db.close();
+  t.mock.timers.setTime(new Date(2026, 10, 20, 12).getTime());
+  svc = createDesktopTime(filename);
+  t.after(() => svc.close());
+  const snapshot = (semesterId, day) => good(svc.call('snapshot', { semesterId, today: `2026-11-${day}`, sortBy: 'priority' }));
+  const upgraded = snapshot(first.id, '20');
+  assert.deepEqual(new Set(upgraded.todoTrash.map(item => item.id)), new Set([direct, dated]));
+  assert.ok(upgraded.todoTrash.every(item => item.completion.date === '2026-11-10'));
+  assert.equal(upgraded.state.revision, revisions[0]);
+  assert.equal(snapshot(second.id, '27').todoTrash.length, 0);
+  const graceExpired = snapshot(second.id, '28');
+  assert.equal(graceExpired.todoTrash[0].id, undated);
+  assert.deepEqual(graceExpired.todoTrash[0].completion, { since: '2026-11-20', date: null });
+  assert.equal(graceExpired.state.revision, revisions[1]);
 });
 test('desktop time: conflict preview is read-only and excludes the moved record itself',t=>{
  const svc=setup(t);seed(svc);const todoId=randomUUID(),scheduleId=randomUUID();

@@ -125,6 +125,21 @@ const results=[];let app;
    await app.close();app=await launch();page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));await page.waitForSelector('.todo-row');
    assert.equal(await page.locator('.todo-row').count(),1);assert.equal(await page.locator('.calendar-block').count(),2);
   });
+  await check('todo-recycle-bin-archives-and-reopens',async()=>{
+   await command('todo-trash');await page.getByText('回收站为空',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'关闭',exact:true}).click();await closed();
+   const future=new Date(now);future.setDate(future.getDate()+8);await page.clock.setFixedTime(future);
+   await page.getByLabel('排序',{exact:true}).selectOption('urgency');await page.locator('.todo-list .todo-row').waitFor({state:'detached'});
+   assert.equal(await page.locator('.calendar-block').count(),2);
+   await command('todo-trash');const trash=page.locator('dialog[open]');
+   await trash.getByText('合成学习任务修改',{exact:true}).waitFor();
+   assert.equal(await trash.getByText(`完成于 ${day}`,{exact:true}).count(),1);
+   await trash.getByRole('button',{name:'取消完成',exact:true}).click();await closed();
+   await page.locator('.todo-list .todo-row:not(.done)').waitFor();
+   await command('todo-trash');await page.getByText('回收站为空',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'关闭',exact:true}).click();await closed();
+   await page.clock.setFixedTime(new Date());
+  });
   await check('delete-todo-cascades-and-course-delete',async()=>{
    await command('todo-delete');await save();await closed();assert.equal(await page.locator('.todo-row').count(),0);assert.equal(await page.locator('.calendar-block').count(),1);
    await page.locator('.calendar-block').click();await command('course-delete');await save();await closed();assert.equal(await page.locator('.calendar-block').count(),0);

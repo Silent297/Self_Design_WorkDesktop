@@ -3,6 +3,8 @@ const { Storage } = require('../storage/database.cjs');
 const { createNotes, relative, encode, decode } = require('../files/notes.cjs');
 const { createMigration } = require('../migration/service.cjs');
 const { repeatPlan } = require('./repeat.cjs');
+const { localDate } = require('../../shared/calendar-clock.cjs');
+const { emptyScheduleCounts, scheduleCounts, todoArchive, todoIsDone } = require('./todo-retention.cjs');
 const { ServiceError, fail, check, object, text, integer, uuid, date, FIELDS, normalize,
   validateState, freeSlots, score, canonical, hash, pick, timeRange, clock } = require('./rules.cjs');
 
@@ -253,9 +255,9 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
     integer(version, 1, Number.MAX_SAFE_INTEGER, 'expectedVersion');
     if (actual !== version) fail('STALE_VERSION', 'Entity version changed', { actualVersion: actual });
   }
-  function load(id) {
+  function load(id, includeTodoCompletions = false) {
     uuid(id);
-    return store.load(id);
+    return store.load(id, includeTodoCompletions);
   }
   function changed(state, diffs = []) {
     notify({ type: 'time.changed', semesterId: state.semester.id, revision: state.revision,
@@ -740,6 +742,10 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
       object(input, ['semesterId']);
       return load(input.semesterId);
     }),
+    readWithTodoCompletions: reading(input => {
+      object(input, ['semesterId']);
+      return load(input.semesterId, true);
+    }),
     mutate: exposed(manual),
     reorderTodos: exposed(input => {
       object(input, ['semesterId', 'todoType', 'orderedIds', 'expectedRevision', 'idempotencyKey']);
@@ -1197,7 +1203,9 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
       read: reading(input => {
         object(input, ['semesterId']);
         scope(input.semesterId);
-        return load(input.semesterId);
+        const { todoCompletions, ...state } = load(input.semesterId, true);
+        const archived = todoArchive(todoCompletions, localDate(new Date()));
+        return { ...state, todos: state.todos.filter(todo => !archived.has(todo.id)) };
       }),
       freeSlots: reading(input => {
         object(input, ['semesterId', 'from', 'to', 'granularityMinutes', 'extraOccupied']);
@@ -1296,12 +1304,10 @@ function sortedTodos(state, today, sortBy = 'priority', todoType = 'normal') {
   date(today);
   check(['priority', 'urgency', 'importance'].includes(sortBy), 'Invalid sorting mode');
   check(['normal', 'routine', 'undated'].includes(todoType), 'Invalid todoType');
+  const counts = scheduleCounts(state.schedules);
   const result = state.todos.filter(t => t.todoType === todoType).map(t => {
-    const schedules = state.schedules.filter(s => s.todoId === t.id);
-    return { ...t, scores: score(t, today),
-      effectiveDone: schedules.length > 0 ? schedules.every(s => s.done) : t.done,
-      completedSchedules: schedules.filter(s => s.done).length, failedSchedules: schedules.filter(s => s.failed).length,
-      totalSchedules: schedules.length };
+    const item = counts.get(t.id) ?? emptyScheduleCounts;
+    return { ...t, scores: score(t, today), effectiveDone: todoIsDone(t, item), ...item };
   });
   return result.sort((a, b) => Number(b.pinned) - Number(a.pinned)
     || (todoType === 'routine' ? a.order - b.order : Number(a.effectiveDone) - Number(b.effectiveDone)

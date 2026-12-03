@@ -4,12 +4,16 @@ const http = require('node:http');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { once } = require('node:events');
+const { DatabaseSync } = require('node:sqlite');
 const { setTimeout: wait } = require('node:timers/promises');
 const { _electron } = require('playwright');
 const { prepare } = require('../p3/runtime.cjs');
+const { addDays } = require('../../src/main/time/rules.cjs');
+const { localDate } = require('../../src/shared/calendar-clock.cjs');
 
 const root = path.resolve('_work/p5', 'standalone-' + randomUUID().slice(0, 8));
 const fixtureTitle = '待办读取验证标记';
+const archivedTitle = '回收站待办验证标记';
 const fakeKey = 'standalone-fixture-key';
 const proposed = '验证待批准的待办';
 const packaged = process.argv[2] ? path.resolve(process.argv[2]) : null;
@@ -55,6 +59,7 @@ async function respond(req, res) {
         reply = denied ? '待办读取未获授权' : '未授权工具返回异常';
       } else {
         toolRead = content.includes(fixtureTitle);
+        assert.equal(content.includes(archivedTitle), false, 'The archived todo reached the model');
         reply = toolRead ? '你有一项待办：' + fixtureTitle : '待办结果缺失';
       }
     } else if (last === '[recall]') {
@@ -89,7 +94,8 @@ async function main() {
   delete env.ELECTRON_RUN_AS_NODE;
   let app, page;
   const realStatus = () => page.evaluate(() => window.workbench.realAgent('status'));
-  const snapshot = () => page.evaluate(() => window.workbench.time('snapshot', { today: '2026-11-30', sortBy: 'priority' }));
+  const today = localDate(new Date());
+  const snapshot = () => page.evaluate(today => window.workbench.time('snapshot', { today, sortBy: 'priority' }), today);
   async function open() {
     app = await _electron.launch({ executablePath: packaged ?? runtime.executablePath,
       args: packaged ? [] : [runtime.application], env, timeout: 20000 });
@@ -138,13 +144,22 @@ async function main() {
       contextWindow: 32768, maxTokens: 1024,
     });
     assert.equal(ok, true);
-    const setup = await page.evaluate(async title => {
+    const setup = await page.evaluate(async ({ title, archivedTitle, today }) => {
       await window.workbench.time('semesters.create', { name: '独立 Agent 合成学期', firstWeekMonday: '2026-11-30', totalWeeks: 16 });
-      const state = (await window.workbench.time('snapshot', { today: '2026-11-30', sortBy: 'priority' })).data.state;
+      const state = (await window.workbench.time('snapshot', { today, sortBy: 'priority' })).data.state;
       return window.workbench.time('mutate', { semesterId: state.semester.id, expectedRevision: state.revision,
-        idempotencyKey: crypto.randomUUID(), changes: [{ entityType: 'todo', op: 'create', after: { title } }] });
-    }, fixtureTitle);
+        idempotencyKey: crypto.randomUUID(), changes: [{ entityType: 'todo', op: 'create', after: { title } },
+          { entityType: 'todo', op: 'create', after: { title: archivedTitle, done: true } }] });
+    }, { title: fixtureTitle, archivedTitle, today });
     assert.equal(setup.ok, true);
+    const completionDay = addDays(today, -8);
+    const db = new DatabaseSync(path.join(profile, 'time-workbench.sqlite'), { timeout: 1000 });
+    try {
+      const result = db.prepare('UPDATE todos SET completion_since=?, completion_date=? WHERE title=? AND done=1')
+        .run(completionDay, completionDay, archivedTitle);
+      assert.equal(result.changes, 1);
+    } finally { db.close(); }
+    assert.ok((await snapshot()).data.todoTrash.some(todo => todo.title === archivedTitle));
 
     const connect = () => page.evaluate(() => window.workbench.realAgent('connect', { mode: 'real-chat' }));
     assert.equal((await connect()).ok, true);
@@ -154,7 +169,7 @@ async function main() {
     authorized = true;
     assert.equal(await send('这周有哪些待办'), '你有一项待办：' + fixtureTitle);
     assert.ok(denied && authorized && toolRead);
-    checks.push('Electron model chat, segmented tool arguments, default denial and authorized time_read_todos round trip');
+    checks.push('Electron model chat, segmented tool arguments, default denial and authorized todo read excluding the recycle bin');
 
     const beforeProposal = (await snapshot()).data.state.revision;
     assert.equal(await send('[proposal]'), '提案待批准');

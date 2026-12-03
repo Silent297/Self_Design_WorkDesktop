@@ -21,7 +21,7 @@ const TOOL_SPECS = Object.freeze([
     { semesterId: { type: 'string' } }, []),
   spec('time_read_courses', 'Read bounded courses in the authorized semester/time range (logical id time.readCourses).',
     { semesterId: { type: 'string' }, week: { type: 'integer', minimum: 1, maximum: 30 } }, []),
-  spec('time_read_todos', 'Read bounded todos in the authorized semester; never writes (logical id time.readTodos).',
+  spec('time_read_todos', 'Read bounded todos in the authorized semester, excluding the todo recycle bin (logical id time.readTodos).',
     { semesterId: { type: 'string' }, type: { type: 'string', enum: ['normal', 'routine', 'undated'] } }, []),
   spec('time_read_schedules', 'Read bounded schedules in the authorized semester/date range (logical id time.readSchedules).',
     { semesterId: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } }, []),
@@ -240,7 +240,7 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
     ensure(serviceEpoch() === grant.serviceEpoch, 'AUTHORIZATION_STALE');
     return grant;
   }
-  function baseState(grant) {
+  function baseState(grant, read = stateOf) {
     if (grant.noteRoot) {
       let identity, token;
       try { identity = getNotes().roots.root.identity; } catch { fail('PERMISSION_DENIED'); }
@@ -250,12 +250,12 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
         ensure(token === grant.noteToken, 'PERMISSION_DENIED');
       }
     }
-    const state = stateOf(grant);
+    const state = read(grant);
     ensure(state.semester?.id === grant.semesterId, 'STALE_VERSION');
     return state;
   }
-  function current(grant) {
-    const state = baseState(grant);
+  function current(grant, read) {
+    const state = baseState(grant, read);
     ensure(state.revision === grant.revision, 'STALE_VERSION');
     return state;
   }
@@ -474,7 +474,9 @@ function createBusinessTools({ getTime, getNotes, getScope, getServiceEpoch = ()
       assertLive(context);
       ensure(byName.has(name), 'PERMISSION_DENIED');
       grant = grantFor(context);
-      const state = name === 'time_get_proposal' ? baseState(grant) : current(grant);
+      const readState = name === 'time_read_todos'
+        ? scope => unwrap(agentOf(scope).read({ semesterId: scope.semesterId })) : stateOf;
+      const state = name === 'time_get_proposal' ? baseState(grant) : current(grant, readState);
       let value;
       if (name === 'time_read_semester') {
         exact(input, ['semesterId']); ensure(input.semesterId === undefined || input.semesterId === grant.semesterId, 'PERMISSION_DENIED');

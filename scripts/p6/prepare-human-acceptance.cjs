@@ -38,10 +38,16 @@ const notes = path.join(root, 'notes');
 fs.mkdirSync(profile);
 fs.mkdirSync(notes);
 const copied = path.join(profile, 'time-workbench.sqlite');
-for (const suffix of ['', '-wal', '-shm']) if (fs.existsSync(source + suffix)) fs.copyFileSync(source + suffix, copied + suffix, fs.constants.COPYFILE_EXCL);
+const verification = path.join(root, 'canonical-check.sqlite');
+for (const suffix of ['', '-wal', '-shm']) {
+  if (!fs.existsSync(source + suffix)) continue;
+  fs.copyFileSync(source + suffix, copied + suffix, fs.constants.COPYFILE_EXCL);
+  fs.copyFileSync(source + suffix, verification + suffix, fs.constants.COPYFILE_EXCL);
+}
 assert.deepEqual(physical(source), before, 'Source changed while copying; preserve evidence and stop');
 const { createDesktopTime } = require(path.join(project, 'src/main/time/desktop.cjs'));
-const api = createDesktopTime(copied, {});
+// Current source may migrate the verification copy. The pinned R5 build still needs its v4 profile.
+const api = createDesktopTime(verification, {});
 let exported;
 try { exported = api.migration.export({}); } finally { api.close(); }
 assert.equal(exported.ok, true);

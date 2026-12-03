@@ -3,6 +3,9 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { canonical, fail, check, hash } = require('../time/rules.cjs');
+const { localDate } = require('../../shared/calendar-clock.cjs');
+const { scheduleCounts, todoIsDone } = require('../time/todo-retention.cjs');
+const { backfillTodoCompletions } = require('./todo-completions.cjs');
 
 // Preserve SQLite special names and non-string filename forms.
 const sqlitePath = filename => typeof filename === 'string' && filename !== ':memory:' && filename !== ''
@@ -192,7 +195,7 @@ class Storage {
         }
         const versions = this.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all();
         const version = this.db.prepare('PRAGMA user_version').get().user_version;
-        check([1, 2, 3, 4].includes(version) && versions.length === version
+        check([1, 2, 3, 4, 5].includes(version) && versions.length === version
           && versions.every((row, index) => row.version === index + 1), 'Unsupported database schema');
         if (version === 1) {
           this.db.exec(FILE_SCHEMA);
@@ -208,6 +211,13 @@ class Storage {
           this.db.exec(APPROVAL_SCHEMA);
           this.db.prepare('INSERT INTO schema_migrations VALUES(4,?)').run(new Date().toISOString());
           this.db.exec('PRAGMA user_version=4');
+        }
+        if (version <= 4) {
+          const now = new Date();
+          this.db.exec('ALTER TABLE todos ADD COLUMN completion_since TEXT; ALTER TABLE todos ADD COLUMN completion_date TEXT;');
+          backfillTodoCompletions(this, localDate(now));
+          this.db.prepare('INSERT INTO schema_migrations VALUES(5,?)').run(now.toISOString());
+          this.db.exec('PRAGMA user_version=5');
         }
       });
       const integrity = this.db.prepare('PRAGMA quick_check').get().quick_check;
@@ -239,7 +249,7 @@ class Storage {
     if (row) fail('NEEDS_RECOVERY', 'Resolve the interrupted file operation before writing', { executionId: row.execution_id });
   }
 
-  load(semesterId) {
+  load(semesterId, includeTodoCompletions = false) {
     const row = this.db.prepare('SELECT * FROM semesters WHERE id=?').get(semesterId);
     if (!row) fail('NOT_FOUND', 'Semester not found');
     const convert = (type, record) => {
@@ -255,11 +265,14 @@ class Storage {
       }
       return item;
     };
+    const todos = this.db.prepare('SELECT * FROM todos WHERE semester_id=? ORDER BY id').all(semesterId);
     return {
       semester: convert('semester', row), revision: row.business_revision,
       courses: this.db.prepare('SELECT * FROM courses WHERE semester_id=? ORDER BY id').all(semesterId).map(c => convert('course', c)),
-      todos: this.db.prepare('SELECT * FROM todos WHERE semester_id=? ORDER BY id').all(semesterId).map(t => convert('todo', t)),
+      todos: todos.map(t => convert('todo', t)),
       schedules: this.db.prepare('SELECT * FROM schedules WHERE semester_id=? ORDER BY id').all(semesterId).map(s => convert('schedule', s)),
+      ...(includeTodoCompletions ? { todoCompletions: Object.fromEntries(todos.filter(t => t.completion_since)
+        .map(t => [t.id, { since: t.completion_since, date: t.completion_date }])) } : {}),
     };
   }
 
@@ -292,7 +305,7 @@ class Storage {
   }
 
   // Only trusted services own this connection. All callers enter a write transaction first.
-  persist(before, next) {
+  persist(before, next, { knownCompletion = true } = {}) {
     const changes = [];
     for (const type of Object.keys(TABLES)) {
       const left = type === 'semester' ? (before ? [before.semester] : []) : (before?.[`${type}s`] ?? []);
@@ -321,6 +334,18 @@ class Storage {
       for (const c of changes.filter(c => c.type === type && c.after)) this.writeEntity(type, c.after, revision);
     }
     if (next) {
+      if (changes.some(c => c.type === 'todo' || c.type === 'schedule')) {
+        const previousCounts = scheduleCounts(before?.schedules ?? []);
+        const nextCounts = scheduleCounts(next.schedules);
+        const previouslyDone = new Set(before?.todos.filter(t => todoIsDone(t, previousCounts.get(t.id))).map(t => t.id));
+        const today = localDate(new Date());
+        const writeCompletion = this.db.prepare('UPDATE todos SET completion_since=?, completion_date=? WHERE id=?');
+        for (const todo of next.todos) {
+          const done = todoIsDone(todo, nextCounts.get(todo.id));
+          if (done === previouslyDone.has(todo.id)) continue;
+          writeCompletion.run(done ? today : null, done && knownCompletion ? today : null, todo.id);
+        }
+      }
       this.db.prepare('UPDATE semesters SET business_revision=? WHERE id=?').run(revision, next.semester.id);
       next.revision = revision;
     }

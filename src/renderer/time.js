@@ -98,7 +98,7 @@ export function mountTime(calendarBody,todoBody) {
       calendar.insertAdjacentHTML('beforeend',`<div class="calendar-scroll"><div class="calendar-days"><span></span>${data.dates.map((day,i)=>`<span data-day="${day}" class="${day===today()?'today':''}">${days[i]}<small>${day.slice(5)}</small></span>`).join('')}</div><div class="calendar-axis ${gridMode}" data-start="${axisStart}" style="height:${axisHeight+20}px">${Array.from({length:25-axisStart/60},(_,i)=>`<span class="hour-label" style="top:${i*54}px">${i+axisStart/60}:00</span>`).join('')}${data.dates.map((day,i)=>`<div class="calendar-lane ${state.semester.holidays.some(h=>h.start<=day&&day<=h.end)?'holiday':''}" style="grid-column:${i+2};height:${axisHeight}px"></div>`).join('')}${gridMode==='period'?data.periods.map(([start,end],i)=>{const min=Number(start.slice(0,2))*60+Number(start.slice(3));return `<span class="period-line" style="top:${(min-axisStart)*.9}px">${i+1} · ${start}</span>`;}).join(''):''}${blockHTML}</div></div>`);
     }
     const list=data.todos[type];
-    todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办')}${button('repeat-new','重复计划')}</div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
+    todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办')}${button('repeat-new','重复计划')}${button('todo-trash','回收站')}</div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
     createIcons({icons});
     const scroller=calendar.querySelector('.calendar-scroll');if(scroller){scroller.scrollTop=scrollTop;scroller.scrollLeft=scrollLeft;}
     todos.querySelector('.todo-list').scrollTop=todoScroll;
@@ -136,6 +136,13 @@ export function mountTime(calendarBody,todoBody) {
     if(item && Object.entries(patch).every(([name,value])=>Object.is(item[name],value)))return refresh();
     return write('mutate',mutation(entityType,item,patch,item?'update':'create',binding,key));
   }
+  function setTodoDone(item,done,binding=snapshot.state) {
+    if(binding.schedules.some(schedule=>schedule.todoId===item.id)){
+      return write('updateSchedulesByTodo',{semesterId:binding.semester.id,todoId:item.id,patch:{done},
+        expectedRevision:binding.revision,idempotencyKey:crypto.randomUUID()});
+    }
+    return write('mutate',mutation('todo',item,{done},'update',binding));
+  }
   function form(title,fields,onSave,extra='',submitLabel='保存',reviewedState=snapshot?.state) {
     if(dialog.open)return;
     contextMenu.close();gestures.exit();dialogState=reviewedState;
@@ -156,6 +163,18 @@ export function mountTime(calendarBody,todoBody) {
   }
   dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
   dialog.addEventListener('close',()=>clearTimeout(parseTimer));
+  function openTodoTrash() {
+    if(dialog.open)return;
+    contextMenu.close();gestures.exit();dialogState=snapshot.state;
+    const rows=snapshot.todoTrash.map(item=>`<article class="todo-row"><strong>${escape(item.title)}</strong>
+      <div class="todo-meta"><span>${categories[item.category]}</span><span>${item.completion.date?`完成于 ${escape(item.completion.date)}`:'完成日期未知'}</span></div>
+      <div class="todo-actions">${button('todo-reopen','取消完成',item.id)}</div></article>`).join('');
+    dialog.innerHTML=`<form method="dialog" aria-labelledby="todo-trash-title"><h2 id="todo-trash-title">待办回收站</h2>
+      <p>完成超过 7 天的待办会自动移到这里。</p>${rows||'<p class="empty-list">回收站为空</p>'}
+      <p class="form-error" role="alert"></p><footer><button type="submit" autofocus>关闭</button></footer></form>`;
+    dialog.querySelector('form').onsubmit=event=>{if(pending)event.preventDefault();};
+    dialog.showModal();
+  }
   function repeatForm() {
     const target=semesterId;let review=null,key=null,ticket=0;
     form('重复计划',input('title','计划名称','text','','required maxlength="100"')+select('category','分类',categories,'homework')+
@@ -325,6 +344,8 @@ export function mountTime(calendarBody,todoBody) {
       else if(action==='settings')semesterForm();
       else if(action==='semester-delete')deleteSemester(state);
       else if(action==='todo-new')todoForm();
+      else if(action==='todo-trash')openTodoTrash();
+      else if(action==='todo-reopen'){await setTodoDone(todo,false,state);dialog.close();}
       else if(action==='todo-edit')todoForm(todo);
       else if(action==='todo-delete')await confirmDelete('todo',todo);
       else if(action==='todo-pin')await write('mutate',mutation('todo',todo,{pinned:!todo.pinned}));
@@ -413,10 +434,8 @@ export function mountTime(calendarBody,todoBody) {
     if(event.target.name==='sort'){sortBy=event.target.value;persistView();await refresh();return;}
     const id=event.target.dataset.toggle;if(!id)return;
     const item=snapshot.todos[type].find(t=>t.id===id);
-    try {
-      if(item.totalSchedules)await write('updateSchedulesByTodo',{semesterId,todoId:id,patch:{done:!item.effectiveDone},expectedRevision:snapshot.state.revision,idempotencyKey:crypto.randomUUID()});
-      else await write('mutate',mutation('todo',item,{done:!item.effectiveDone}));
-    }catch(error){fail(error);await refresh();}
+    try {await setTodoDone(item,!item.effectiveDone);}
+    catch(error){fail(error);await refresh();}
   });
   const unsubscribe=window.workbench?.onTimeChanged?.(()=>refresh());
   window.addEventListener('beforeunload',()=>{disposed=true;nowIndicator.dispose();contextMenu.dispose();gestures.dispose();clearTimeout(parseTimer);unsubscribe?.();},{once:true});

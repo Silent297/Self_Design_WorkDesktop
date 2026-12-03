@@ -35,6 +35,39 @@ function makeFixture({ withNotes = false } = {}) {
 const context = host => ({ mode: 'synthetic-validation', hostId: host.id, sessionId: host.sessions[0] });
 const wait = async (fn, timeout = 20000) => { const end = Date.now() + timeout; while (!await fn()) { if (Date.now() > end) throw Error('timeout'); await new Promise(resolve => setTimeout(resolve, 50)); } };
 
+test('Agent todo reads exclude aged completions before capping results', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 7, 12) });
+  const f = makeFixture();
+  t.after(() => f.app.close());
+  const base = context({ id: 'host-todo-retention', sessions: [`session-${randomUUID()}`] });
+  const ctx = { ...base, callId: 'call-todo-retention' };
+  const mutate = changes => {
+    const state = f.app.trusted.read({ semesterId: f.semester.id }).data;
+    const result = f.app.trusted.mutate({ semesterId: f.semester.id, expectedRevision: state.revision,
+      idempotencyKey: randomUUID(), changes });
+    assert.equal(result.ok, true, JSON.stringify(result));
+  };
+  const todo = (title, done, entityId = randomUUID()) => ({ entityType: 'todo', op: 'create', entityId, after: { title, done } });
+  mutate(Array.from({ length: 500 }, (_, index) => todo(`completed-${index}`, true)));
+  const linked = randomUUID();
+  mutate([todo('completed-by-schedule', false, linked), { entityType: 'schedule', op: 'create', after: {
+    todoId: linked, date: '2026-09-07', startPeriod: 1, endPeriod: 1, done: true } }]);
+  t.mock.timers.setTime(new Date(2026, 8, 14, 12).getTime());
+  mutate([todo('recent-completion', true), todo('incomplete', false)]);
+  await f.broker.authorize({ ...base, semesterId: f.semester.id, serviceEpoch: 0, from: '2026-09-07', to: '2026-12-31',
+    notePaths: [], modelScope: 'synthetic' });
+  const before = await f.broker.execute(ctx, 'time_read_todos', {});
+  assert.equal(before.truncated, true);
+  t.mock.timers.setTime(new Date(2026, 8, 15, 12).getTime());
+  const after = await f.broker.execute(ctx, 'time_read_todos', { type: 'normal' });
+  assert.equal(after.revision, before.revision);
+  assert.equal(after.truncated, false);
+  assert.deepEqual(new Set(after.todos.map(item => item.title)), new Set(['recent-completion', 'incomplete']));
+  const schedules = await f.broker.execute(ctx, 'time_read_schedules', { from: '2026-09-07', to: '2026-09-07' });
+  assert.equal(schedules.schedules[0].todoId, linked);
+  assert.equal(f.app.trusted.read({ semesterId: f.semester.id }).data.todos.length, 503);
+});
+
 test('business tools default deny, bound reads, and only pending proposals', async () => {
   const f = makeFixture();
   try {

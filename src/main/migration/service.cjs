@@ -59,7 +59,7 @@ function createMigration({ store, notify, fault }) {
     for (const state of clone(target.states)) {
       const exists = store.db.prepare('SELECT id FROM semesters WHERE id=?').get(state.semester.id);
       const before = exists ? store.load(state.semester.id) : null;
-      if (canonical(before) !== canonical(state)) store.persist(before, state);
+      if (canonical(before) !== canonical(state)) store.persist(before, state, { knownCompletion: false });
       fault('migration-after-semester', state.semester.id);
     }
     if (target.states.length === 0 && target.activeSemesterId === null) {

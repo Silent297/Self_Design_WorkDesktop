@@ -1,4 +1,5 @@
 const { createTimeWorkbench, sortedTodos } = require('./workbench.cjs');
+const { todoArchive } = require('./todo-retention.cjs');
 const { object, date, check, addDays, weekNumber, timeRange, courseOccurs, PERIODS } = require('./rules.cjs');
 function createDesktopTime(filename, options = {}) {
   const service = createTimeWorkbench({ filename, notesProvider: options.getNotes ?? null });
@@ -23,8 +24,9 @@ function createDesktopTime(filename, options = {}) {
       const semesters = trusted.semesters.list(); if (!semesters.ok) return semesters;
       const selected = input.semesterId || semesters.data.find(s => s.active)?.id;
       if (!selected) return { ok: true, data: { semesters: semesters.data, state: null } };
-      const result = trusted.read({ semesterId: selected }); if (!result.ok) return result;
-      const state = result.data;
+      const result = trusted.readWithTodoCompletions({ semesterId: selected }); if (!result.ok) return result;
+      const { todoCompletions, ...state } = result.data;
+      const archived = todoArchive(todoCompletions, input.today);
       check(input.week === undefined || Number.isSafeInteger(input.week), 'Invalid week');
       const week = Math.max(1, Math.min(state.semester.totalWeeks, input.week ?? weekNumber(input.today, state.semester) ?? 1));
       const dates = state.semester.firstWeekMonday ? Array.from({length:7},(_,i)=>addDays(state.semester.firstWeekMonday,(week-1)*7+i)) : [];
@@ -33,8 +35,11 @@ function createDesktopTime(filename, options = {}) {
       })));
       const scheduledIds = new Set(state.schedules.filter(s=>dates.includes(s.date)).map(s=>s.todoId));
       const todos = Object.fromEntries(['normal','routine','undated'].map(type=>[type,sortedTodos(state,input.today,input.sortBy,type)
+        .filter(todo=>!archived.has(todo.id))
         .map(todo=>({...todo,scheduledInWeek:scheduledIds.has(todo.id)}))]));
-      return { ok:true, data:{ semesters:semesters.data, state, week, dates, todos, periods:PERIODS,
+      const todoTrash = state.todos.filter(todo=>archived.has(todo.id)).map(todo=>({ ...todo, completion:archived.get(todo.id) }))
+        .sort((a,b)=>b.completion.since.localeCompare(a.completion.since) || a.title.localeCompare(b.title,'zh-CN'));
+      return { ok:true, data:{ semesters:semesters.data, state, week, dates, todos, todoTrash, periods:PERIODS,
         blocks:[...occurrences,...state.schedules.filter(s=>dates.includes(s.date)).map(s=>({...s,range:timeRange(s),entityType:'schedule'}))] } };
     },
   };
