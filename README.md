@@ -2,20 +2,24 @@
 
 学习工作台是 Windows x64 桌面应用，把课程日程、待办、Markdown 笔记和可选的模型对话放在同一窗口。
 
-**[下载 Windows x64 安装包](https://github.com/Silent297/Self_Design_WorkDesktop/releases/download/v0.1.0/SelfDesignWorkDesktop-0.1.0-windows-x64-setup.exe)** · [v0.1.0 预览版发布说明](https://github.com/Silent297/Self_Design_WorkDesktop/releases/tag/v0.1.0)
+**[在 GitHub Releases 下载 Windows x64 安装包](https://github.com/Silent297/Self_Design_WorkDesktop/releases)**
 
 ## 安装
 
-1. 从发布页下载 `.exe` 安装包和 `SHA256SUMS.txt`。首版安装包未签名，建议从此仓库下载，并在运行前校验。
-2. 在下载目录打开 PowerShell，运行下面的命令，将输出与 `SHA256SUMS.txt` 中同名文件的 SHA-256 对照。
+1. 从发布页下载同一版本的 `.exe` 安装包和 `SHA256SUMS.txt`。预览版安装包未签名，请在运行前校验。
+2. 在下载目录打开 PowerShell，将输出与 `SHA256SUMS.txt` 中同名文件的 SHA-256 对照。下面以 `v0.2.0` 为例。
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath '.\SelfDesignWorkDesktop-0.1.0-windows-x64-setup.exe'
+   Get-FileHash -Algorithm SHA256 -LiteralPath '.\SelfDesignWorkDesktop-0.2.0-windows-x64-setup.exe'
    ```
 
 3. 运行安装包，为当前 Windows 用户安装。在开始菜单搜索 **SelfDesign WorkDesktop** 启动。
 
-从 `validation.5` 试用版切换时，先退出旧应用，再安装新版并从 **SelfDesign WorkDesktop** 启动。两个版本使用同一用户资料目录，请一次只打开一个版本。
+## 从 v0.1.0 升级
+
+退出工作台后，在资源管理器打开 `%APPDATA%`，将整个 `SelfDesignWorkDesktopP3` 文件夹复制到独立的备份位置。随后运行新版安装器。新版打开日程时会将业务数据库从 v4 升至 v5，课程、日程和待办会随数据库迁移。Markdown 笔记继续保存在你选定的笔记文件夹。
+
+如需回退，先退出新版并另存升级后的资料文件夹，再卸载新版、安装 `v0.1.0`。首次启动旧版前，将升级前的备份恢复为 `%APPDATA%\SelfDesignWorkDesktopP3`。旧版只能打开 v4 数据库，备份之后在新版产生的变更仍保存在另存的 v5 档案中。
 
 ## 开始使用
 
@@ -26,13 +30,13 @@
 
 日程、待办和本机笔记可离线使用。卸载应用会保留用户数据和原笔记文件。
 
-## 自有 Agent（当前源码）
+## 内置 Agent
 
-上面的 v0.1.0 预览版仍按其发布页说明使用。当前源码构建内置了工作台自有 Agent。
+从 `v0.2.0` 起，模型对话由工作台内置 Agent 提供，无需安装 DSH。`v0.1.0` 的使用方式见[首版发布页](https://github.com/Silent297/Self_Design_WorkDesktop/releases/tag/v0.1.0)。
 
 - **模型对话**由工作台自带的 Electron 进程运行。在「模型配置」保存 OpenAI 兼容接口、模型名和 API 密钥，再选模型并点「连接」。地址支持 HTTPS 和 `http://127.0.0.1:端口/v1`。密钥由 Windows 当前用户加密保存。
 - **业务工具**需要在会话中点「授权业务读取与提案」。读取范围为当前学期和明确选择的笔记。发送消息时，模型服务会收到本轮对话及工具返回的授权内容。修改提案由用户预览和确认后才执行。
-- **会话历史**保存到工作台自己的 SQLite 中。首版从新会话开始，旧版本的 DSH 历史留在原目录。
+- **会话历史**保存到工作台自己的 SQLite 中。升级到内置 Agent 后从新会话开始，旧 DSH 会话留在原目录。
 
 ## 反馈
 

@@ -2,6 +2,12 @@
 
 > 项目：Self_Design_WorkDesktop | 更新：2026-12-05 by qoder | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）、T0113（P6-04）、T0190（界面重制调研）、T0191（界面重制实现，待开工）
 
+## 2026-12-05 v0.2.0 预览版准备（T0194）
+
+- [x] 2026-12-05 by codex：同步应用和锁文件版本为 `0.2.0`，README 与发布说明补充内置 Agent、旧 DSH 会话、备份升级及回退方式。[v0.2.0 发布说明](docs/v0.2.0发布.md)
+- [x] 2026-12-05 by codex：Windows 验收使用公开 `v0.1.0` 安装器的固定 SHA-256。首次安装和卸载测试结束后，先在首版创建合成 v4 数据库并保存备份，再用候选覆盖安装，核对已装字节、快捷方式、v5 数据及卸载后的保留情况。内置 Agent 验收与安装回执随同一工作流产物存档。
+- 候选验收使用用户授权的 `codex/windows-release-check` 测试分支。各轮结果以相应提交的 [Windows release check](https://github.com/Silent297/Self_Design_WorkDesktop/actions/workflows/windows-release-check.yml) 回执为准。
+
 ## 2026-12-05 新版发布审核（T0193）
 
 - [x] 2026-12-05 by codex：核对 `0ab62a7` 的浅色、深色与跟随系统截图。P2 至 P5 串行回归 465/465。Windows x64 NSIS 本地构建通过，校验安装器字节数、SHA-256 与同提交清单。该审核包仍使用历史版本号 `0.1.0`。[回归日志](_work/release-review/T0193-0ab62a7/node-regression.log) · [构建清单](_work/releases/v0.1.0-On9qEW/source.json)

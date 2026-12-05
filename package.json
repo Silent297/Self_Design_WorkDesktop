@@ -1,6 +1,6 @@
 {
   "name": "self-design-workdesktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Windows 学习工作台，整合日程、待办、Markdown 笔记和可选 Agent",
   "author": "Self_Design_WorkDesktop",

@@ -22,11 +22,13 @@ jobs:
       - run: npm ci
       - name: Build the release from the tested commit
         run: npm run package:windows -- --release
-      - name: Install and smoke test without DSH
+      - name: Verify clean install, v0.1.0 upgrade and uninstall
         shell: pwsh
         run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'SelfDesignWorkDesktop-0.1.0-windows-x64-setup.exe'
+          Invoke-WebRequest -Uri 'https://github.com/Silent297/Self_Design_WorkDesktop/releases/download/v0.1.0/SelfDesignWorkDesktop-0.1.0-windows-x64-setup.exe' -OutFile $baseline
           $release = Get-ChildItem -LiteralPath '_work/releases' -Directory | Select-Object -First 1
-          $receipt = ./scripts/p6/check-windows-release.ps1 -ArtifactDirectory $release.FullName
+          $receipt = ./scripts/p6/check-windows-release.ps1 -ArtifactDirectory $release.FullName -BaselineSetup $baseline
           Get-Content -LiteralPath $receipt -Raw
           "RELEASE_OUTPUT=$($release.FullName)" >> $env:GITHUB_ENV
       - name: Verify the built-in Agent without DSH
@@ -43,3 +45,4 @@ jobs:
             ${{ env.RELEASE_OUTPUT }}/SHA256SUMS.txt
             ${{ env.RELEASE_OUTPUT }}/source.json
             ${{ env.RELEASE_OUTPUT }}/windows-install-check-*.json
+            _work/p5/standalone-*/summary.json
