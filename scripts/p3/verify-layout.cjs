@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { prepare, root } = require('./runtime.cjs');
+const { prepare, root, choosePreset } = require('./runtime.cjs');
 const runDir = path.join(root,'_work/p3',`p3-02-${Date.now()}-${randomUUID().slice(0,8)}`);
 fs.mkdirSync(runDir,{recursive:true});
 const results = []; let app; let browser;
@@ -28,7 +28,7 @@ async function check(name,fn) { await fn(); results.push({name,pass:true}); }
       assert.equal(await page.locator('.module-entry svg').count(),4);
       await page.screenshot({path:path.join(runDir,'home.png')});
     });
-    const click = (action,id) => page.locator(`#workspace [data-action="${action}"]${id ? `[data-id="${id}"]` : ''}`).first().click();
+    const click = (action,id) => action === 'preset' ? choosePreset(page,id) : page.locator(`#workspace [data-action="${action}"]${id ? `[data-id="${id}"]` : ''}`).first().click();
     await check('open-calendar-and-default-todos',async () => {
       await page.locator('.module-entry[data-id="calendar"]').click();
       assert.ok(await page.locator('#left-slot [data-module="calendar"]').isVisible());

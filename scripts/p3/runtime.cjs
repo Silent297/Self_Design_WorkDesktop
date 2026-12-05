@@ -41,4 +41,9 @@ function prepare({storageRoot=path.join(process.env.LOCALAPPDATA,'Programs','Sel
   }
   return { executablePath: path.join(runtime,'electron.exe'), application, target };
 }
-module.exports = { prepare, root, publishRuntime };
+// Layout presets live in the top-bar menu; open the menu, then pick one.
+async function choosePreset(page, id) {
+  await page.locator('details[data-menu="layout"] > summary').click();
+  await page.locator(`details[data-menu="layout"] [data-action="preset"][data-id="${id}"]`).click();
+}
+module.exports = { prepare, root, publishRuntime, choosePreset };

@@ -1,21 +1,43 @@
 import {EditorView,basicSetup} from 'codemirror';
 import {Compartment} from '@codemirror/state';
 import {markdown,markdownLanguage} from '@codemirror/lang-markdown';
+import {HighlightStyle,syntaxHighlighting} from '@codemirror/language';
+import {tags} from '@lezer/highlight';
 import {noteMarkdown} from './note-markdown.js';
 import {inlineMarkdown,noteWikiSyntax} from './note-inline-markdown.js';
 
 const viewModeKey='workbench.notes.viewMode';
 const usesSeparatePreview=mode=>mode==='split'||mode==='preview';
+// Syntax colours reference tokens, so the editor follows the light/dark theme without reconfiguring it.
+const highlight=HighlightStyle.define([
+ {tag:tags.meta,color:'var(--cm-meta)'},
+ {tag:tags.link,textDecoration:'underline'},
+ {tag:tags.heading,fontWeight:'700'},
+ {tag:tags.heading1,fontSize:'1.5em',fontWeight:'700'},
+ {tag:tags.heading2,fontSize:'1.3em',fontWeight:'700'},
+ {tag:tags.heading3,fontSize:'1.15em',fontWeight:'700'},
+ {tag:[tags.heading4,tags.heading5,tags.heading6],fontWeight:'700'},
+ {tag:tags.emphasis,fontStyle:'italic'},
+ {tag:tags.strong,fontWeight:'700'},
+ {tag:tags.strikethrough,textDecoration:'line-through'},
+ {tag:tags.monospace,fontFamily:'var(--font-mono)'},
+ {tag:tags.url,color:'var(--cm-url)'},
+ {tag:tags.keyword,color:'var(--cm-keyword)'},
+ {tag:[tags.string,tags.number,tags.literal],color:'var(--cm-string)'},
+ {tag:tags.comment,color:'var(--cm-comment)'},
+ {tag:tags.variableName,color:'var(--cm-variable)'},
+ {tag:tags.typeName,color:'var(--cm-type)'},
+]);
 
 export function mountNotes(body){
  body.classList.add('notes-body');
- body.innerHTML=`<div class="notes-toolbar"><button data-note="pick">选择笔记文件夹</button><button data-note="disconnect" disabled>断开</button><button data-note="refresh" disabled>刷新文件树</button><span class="notes-root">尚未连接笔记库</span></div>
+ body.innerHTML=`<div class="notes-toolbar"><button class="ghost" data-note="pick">选择笔记文件夹</button><button class="ghost" data-note="disconnect" disabled>断开</button><button class="ghost" data-note="refresh" disabled>刷新文件树</button><span class="notes-root">尚未连接笔记库</span></div>
  <p class="notes-status" role="status">请选择目录。手动保存：Ctrl+S；关闭模块会保留当前草稿。</p>
  <div class="notes-work">
   <aside class="notes-sidebar"><form class="notes-search"><input aria-label="搜索笔记" placeholder="文件名或正文" maxlength="200" disabled><button type="submit" disabled>搜索</button><button type="button" data-note="clear-search" disabled>清除</button></form><div class="notes-tree" aria-label="笔记文件树"></div></aside>
   <section class="notes-document">
    <div class="notes-document-bar">
-    <span class="notes-path">未打开文件</span><button data-note="save" disabled>保存</button><button data-note="reload" disabled>重新读取</button>
+    <span class="notes-path">未打开文件</span><button class="primary" data-note="save" disabled>保存</button><button class="ghost" data-note="reload" disabled>重新读取</button>
     <div class="notes-view-modes" role="group" aria-label="笔记显示方式">
      <button type="button" data-note-mode="source" aria-pressed="true" title="编辑 Markdown 源码">源码</button>
      <button type="button" data-note-mode="inline" aria-pressed="false" title="同栏显示格式，光标移动到该行时可编辑 Markdown 标记">单栏编辑</button>
@@ -40,11 +62,13 @@ export function mountNotes(body){
   for(const button of body.querySelectorAll('button'))button.disabled=busy||(!connection&&button.dataset.note!=='pick');
   for(const button of modeButtons)button.disabled=busy||!current;
   node('[data-note="save"]').disabled=busy||!dirty();node('[data-note="reload"]').disabled=busy||!current;
+  node('[data-note="pick"]').classList.toggle('primary',!connection);
   node('.notes-search input').disabled=busy||!connection;view.dom.inert=busy||!current;tree.inert=busy;
   node('.notes-path').textContent=current?`${current.path}${dirty()?' · 未保存':''}`:'未打开文件';
+  for(const button of tree.querySelectorAll('button[data-path]'))button.setAttribute('aria-current',String(Boolean(current)&&button.dataset.path===current.path));
  }
  async function markDraft(){if(connection)await api('draft',{token:connection.token,dirty:dirty()});}
- async function refreshRecoveries(){if(!connection)return;const rows=await api('checkpoints',{token:connection.token});const recoveryCount=rows.length;node('.notes-recovery').textContent=recoveryCount?`有 ${recoveryCount} 份本地草稿可恢复；原笔记不会自动覆盖。`:'';}
+ async function refreshRecoveries(){if(!connection)return[];const rows=await api('checkpoints',{token:connection.token});const recoveryCount=rows.length;node('.notes-recovery').textContent=recoveryCount?`有 ${recoveryCount} 份本地草稿可恢复；原笔记不会自动覆盖。`:'';return rows;}
  async function checkpoint(){
   clearTimeout(checkpointTimer);if(!connection||!current||!dirty())return;
   const input={token:connection.token,path:current.path,baseHash:current.sha256,baseBody:savedText,body:view.state.doc.toString()},signature=JSON.stringify(input);
@@ -144,7 +168,7 @@ export function mountNotes(body){
  preview.addEventListener('click',event=>{const link=event.target.closest('.note-link[data-note-target]');if(link){event.preventDefault();followLink(link);}});
  preview.addEventListener('keydown',event=>{const link=event.target.closest('.note-link[data-note-target]');if(link&&(event.key==='Enter'||event.key===' ')){event.preventDefault();followLink(link);}});
  const inlineMode=new Compartment(),inlineExtensions=inlineMarkdown(followLink);
- const extensions=[basicSetup,markdown({base:markdownLanguage,extensions:noteWikiSyntax}),EditorView.updateListener.of(update=>{
+ const extensions=[basicSetup,markdown({base:markdownLanguage,extensions:noteWikiSyntax}),syntaxHighlighting(highlight),EditorView.updateListener.of(update=>{
   if(!update.docChanged||loading)return;generation++;request=null;updateControls();report(dirty()?'有未保存的修改；Ctrl+S 保存。':'内容未变化。');
   if(usesSeparatePreview(surfaces.dataset.mode)){clearTimeout(previewTimer);previewTimer=setTimeout(renderPreview,150);}
   markDraft().catch(e=>report(e.message));
@@ -226,8 +250,9 @@ async function refreshFromApprovedOperation(){
   if(checkpointUnknown){await inspectExternal();node('.notes-external').textContent='无法确认草稿状态，未自动重载；编辑内容保留，请手动检查/恢复。';return;}
   const hasDraft=!!path&&checkpoints.some(item=>item.path===path);
   if(!current||dirty()||hasDraft){
-   await inspectExternal();await refreshRecoveries();
-   if(hasDraft)node('.notes-external').textContent='批准操作后仍有本地草稿/未保存内容；编辑内容保留，先恢复或放弃草稿再重新读取。';
+   await inspectExternal();const rows=await refreshRecoveries();
+   // The approved operation may create its safety draft while this refresh runs; the notice must match the recovery list.
+   if(hasDraft||rows.some(item=>item.path===path))node('.notes-external').textContent='批准操作后仍有本地草稿/未保存内容；编辑内容保留，先恢复或放弃草稿再重新读取。';
    return;
   }
   try{const note=await api('read',{token,path:current.path});if(connection?.token!==token||current?.path!==path)return;install(note);await refreshRecoveries();report('笔记文件已由批准操作更新，已重新读取。');}

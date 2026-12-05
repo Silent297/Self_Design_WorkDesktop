@@ -11,7 +11,7 @@ const results=[],errors=[];let app,page;
  const launch=async()=>{app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));await page.waitForSelector('.module-entry',{state:'attached'});await page.waitForFunction(()=>!document.querySelector('#app').inert);};
  const command=action=>page.locator(`[data-time="${action}"]`).first().click();
  const save=()=>page.locator('dialog[open]').getByRole('button',{name:'保存',exact:true}).click();
- const closed=()=>page.waitForFunction(()=>!document.querySelector('dialog').open);
+ const closed=()=>page.waitForFunction(()=>!document.querySelector('.time-dialog').open);
  const cancel=()=>page.locator('dialog[open]').getByRole('button',{name:'取消',exact:true}).click();
  const read=()=>page.evaluate(async today=>(await window.workbench.time('snapshot',{today,sortBy:'priority'})).data,today);
  const titles=()=>page.locator('.todo-heading strong').allTextContents();
@@ -91,7 +91,7 @@ const results=[],errors=[];let app,page;
    for(const size of [[1440,900],[820,600]]){
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setSize(...size),size);await page.waitForTimeout(120);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    assert.ok(await page.locator('dialog').evaluate(d=>d.getBoundingClientRect().right<=innerWidth&&d.getBoundingClientRect().bottom<=innerHeight));
+    assert.ok(await page.locator('dialog.time-dialog').evaluate(d=>d.getBoundingClientRect().right<=innerWidth&&d.getBoundingClientRect().bottom<=innerHeight));
     await page.screenshot({path:path.join(runDir,`form-${size[0]}.png`)});
    }await cancel();
   });

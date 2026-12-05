@@ -1,6 +1,6 @@
 const {_electron}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
-const {prepare,root}=require('./runtime.cjs');
+const {prepare,root,choosePreset}=require('./runtime.cjs');
 const runDir=path.join(root,'_work/p3',`p3-03b4-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const date=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const now=new Date(),today=date(now),start=new Date(now);start.setDate(start.getDate()-(start.getDay()+6)%7);const monday=date(start);
@@ -78,7 +78,7 @@ const results=[],errors=[];let app,page,failure=null;
    const before=(await read()).state.revision;await open(sourceId);await pick('复制日程');await page.mouse.click(2,2);await page.keyboard.press('Escape');assert.equal(await page.getByRole('button',{name:'退出复制'}).count(),0);
    await open(sourceId);await pick('复制日程');await command('next');assert.equal(await page.getByRole('button',{name:'退出复制'}).count(),0);await command('previous');
    await open(sourceId);await pick('复制日程');await command('grid-mode');assert.equal(await page.getByRole('button',{name:'退出复制'}).count(),0);await command('grid-mode');
-   await open(sourceId);await pick('复制日程');await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();assert.equal(await page.getByRole('button',{name:'退出复制'}).count(),0);await page.locator('#workspace [data-action="preset"][data-id="time"]').click();assert.equal((await read()).state.revision,before);
+   await open(sourceId);await pick('复制日程');await choosePreset(page,'agent');assert.equal(await page.getByRole('button',{name:'退出复制'}).count(),0);await choosePreset(page,'time');assert.equal((await read()).state.revision,before);
   });
   await check('refresh-closes-menu-and-invalidates-copy-source',async()=>{
    await open(sourceId);await updateSchedule(sourceId,{important:false});assert.equal(await menu().count(),0);

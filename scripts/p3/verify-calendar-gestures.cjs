@@ -1,6 +1,6 @@
 const {_electron}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
-const {prepare,root}=require('./runtime.cjs');
+const {prepare,root,choosePreset}=require('./runtime.cjs');
 const runDir=path.join(root,'_work/p3',`p3-03b3-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const localDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const now=new Date(),today=localDate(now),start=new Date(now);start.setDate(start.getDate()-(start.getDay()+6)%7);const monday=localDate(start);
@@ -88,7 +88,7 @@ const results=[],errors=[];let app,page,currentCheck;
   });
   await check('switch-week-and-layout-clear-scheduling-mode',async()=>{
    await row('框选学习').getByRole('button',{name:'框选排程',exact:true}).click();await command('next');assert.equal(await page.locator('.calendar-mode').isVisible(),false);await command('previous');
-   await row('框选学习').getByRole('button',{name:'框选排程',exact:true}).click();await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();assert.equal(await page.locator('.calendar-mode').isVisible(),false);await page.locator('#workspace [data-action="preset"][data-id="time"]').click();
+   await row('框选学习').getByRole('button',{name:'框选排程',exact:true}).click();await choosePreset(page,'agent');assert.equal(await page.locator('.calendar-mode').isVisible(),false);await choosePreset(page,'time');
   });
   await check('new-semester-clears-mode-and-old-records-remain-isolated',async()=>{
    const original=(await read()).state.semester.id;await row('框选学习').getByRole('button',{name:'框选排程',exact:true}).click();await command('new-semester');await label('学期名称').fill('隔离空学期');await save();await closed();

@@ -1,6 +1,6 @@
 const {_electron}=require('playwright');
 const fs=require('node:fs');const path=require('node:path');const assert=require('node:assert/strict');
-const {randomUUID}=require('node:crypto');const {prepare,root}=require('./runtime.cjs');
+const {randomUUID}=require('node:crypto');const {prepare,root,choosePreset}=require('./runtime.cjs');
 const runDir=path.join(root,'_work/p3',`p3-03a-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const localDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const now=new Date(),day=localDate(now),start=new Date(now);start.setDate(start.getDate()-(start.getDay()+6)%7);
@@ -74,13 +74,13 @@ const results=[];let app;
    await command('todo-schedule');await page.getByLabel('日期',{exact:true}).fill(day);await page.getByLabel('开始时间',{exact:true}).fill('00:15');await page.getByLabel('结束时间',{exact:true}).fill('01:00');await save();await closed();
    const early=page.locator('.calendar-block[title$="00:15–01:00"]');assert.ok(await early.evaluate(node=>parseFloat(node.style.top)>=0));
    assert.equal((await early.textContent()).trim(),'合成学习任务修改');
-   assert.equal(await early.evaluate(node=>getComputedStyle(node).fontSize),'13px');
-   assert.equal(await early.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 224, 179)');
+   assert.equal(await early.evaluate(node=>getComputedStyle(node).fontSize),'12px');
+   assert.equal(await early.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(251, 221, 190)');
    await early.click();await command('schedule-delete');await save();await closed();
   });
   await check('course-create-update-and-completion',async()=>{
    await command('course-new');await page.getByLabel('课程名称',{exact:true}).fill('合成课程');await page.getByLabel('开始时间',{exact:true}).fill('08:00');await page.getByLabel('结束时间',{exact:true}).fill('09:00');await save();await closed();
-   assert.equal(await page.locator('.calendar-block.course').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(249, 238, 194)');
+   assert.equal(await page.locator('.calendar-block.course').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(247, 233, 188)');
    await page.locator('.calendar-block.course').click();await page.getByLabel('课程名称',{exact:true}).fill('合成课程修改');await save();await closed();
    await page.locator('.calendar-block.course').click();await command('course-complete');await closed();await page.waitForSelector('.calendar-block.done');
   });
@@ -110,7 +110,7 @@ const results=[];let app;
    },day);assert.equal(result[0].error.code,'STALE_VERSION');assert.equal(result[1].ok,false);
   });
   await check('three-module-resize-screenshots',async()=>{
-   await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();
+   await choosePreset(page,'agent');
    for(const [width,height]of [[1440,900],[820,600]]){
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setSize(...size),[width,height]);await page.waitForTimeout(120);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

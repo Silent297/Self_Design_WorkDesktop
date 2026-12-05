@@ -16,7 +16,7 @@ const results=[],errors=[];let app,page;
  const label=name=>page.getByLabel(name,{exact:true});
  const save=()=>page.locator('dialog[open]').getByRole('button',{name:'保存',exact:true}).click();
  const cancel=()=>page.locator('dialog[open]').getByRole('button',{name:'取消',exact:true}).click();
- const closed=()=>page.waitForFunction(()=>!document.querySelector('dialog').open);
+ const closed=()=>page.waitForFunction(()=>!document.querySelector('.time-dialog').open);
  const read=()=>page.evaluate(async today=>(await window.workbench.time('snapshot',{today,sortBy:'priority'})).data,today);
  const row=title=>page.locator('.todo-row').filter({has:page.locator('strong',{hasText:title})});
  const parsed=()=>page.waitForFunction(()=>document.querySelector('.quick-hint')?.textContent.includes('确认后再保存'));
@@ -108,7 +108,7 @@ const results=[],errors=[];let app,page;
    await command('todo-new');await label('一句话输入（可选）').fill('下周一提交重要论文');await parsed();
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(820,600));await page.waitForTimeout(100);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-   assert.ok(await page.locator('dialog').evaluate(d=>d.getBoundingClientRect().bottom<=innerHeight&&d.scrollWidth<=d.clientWidth));
+   assert.ok(await page.locator('dialog.time-dialog').evaluate(d=>d.getBoundingClientRect().bottom<=innerHeight&&d.scrollWidth<=d.clientWidth));
    await page.screenshot({path:path.join(runDir,'quick-820.png')});await page.locator('dialog [type="submit"]').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(runDir,'quick-820-bottom.png')});await cancel();await closed();
   });
   await check('corrupt-view-recovery-preserves-file-and-business-data',async()=>{

@@ -3,6 +3,16 @@
 // mode switch, so drafts, subscriptions and in-flight streams survive layout
 // rendering. Connections are always explicit; status merely reads a snapshot.
 
+import MarkdownIt from 'markdown-it';
+
+// Model replies are rendered as Markdown. Raw HTML stays escaped, and links and
+// images become inert text so a reply can never navigate the window or load remote content.
+const markdown = new MarkdownIt({ html: false, linkify: false, breaks: true });
+markdown.renderer.rules.link_open = () => '<span class="owned-link">';
+markdown.renderer.rules.link_close = () => '</span>';
+markdown.renderer.rules.image = (tokens, index) => `<span class="owned-resource">${markdown.utils.escapeHtml(tokens[index].content || tokens[index].attrGet('src') || '')}</span>`;
+const renderMarkdown = text => markdown.render(String(text ?? ''));
+
 export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}) {
   const api = (method, input) => real ? window.workbench.realAgent(method, input) : window.workbench.ownedAgent(method, input);
   const toolApi = (method, input) => window.workbench.businessTools(method, { ...input, mode: real ? 'real-chat' : 'synthetic-validation' });
@@ -26,22 +36,22 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     <span class="owned-history-status" role="status"></span>
   </div>
   <div class="owned-history" aria-label="${real ? '模型' : '合成'}会话历史"></div>
-  <pre class="owned-output" aria-label="${real ? '模型' : '合成'}输出"></pre>`;
+  <${real ? 'div class="owned-output owned-md"' : 'pre class="owned-output"'} aria-label="${real ? '模型' : '合成'}输出"></${real ? 'div' : 'pre'}>`;
   const reconcile = '<button data-owned="reconcile">核对请求结果</button>';
   panel.innerHTML = `${real ? '' : `<aside class="session-sidebar"><h3>验证会话</h3>${sessions}</aside>`}
   <section class="agent-main">
     <div class="agent-tools">
       ${real ? '<label class="owned-model-picker">模型<select aria-label="当前模型" data-active-model></select></label>' : ''}
-      <button data-owned="connect" ${real ? 'aria-label="连接已配置模型"' : ''}>${real ? '连接' : '连接合成模型'}</button>
-      <button data-owned="disconnect" ${real ? 'aria-label="断开模型"' : ''}>${real ? '断开' : '断开合成模型'}</button>
-      ${real ? '<button type="button" data-owned="openSessions">会话</button><button type="button" data-owned="openTools">业务工具</button>' : reconcile}
+      <button class="primary" data-owned="connect" ${real ? 'aria-label="连接已配置模型"' : ''}>${real ? '连接' : '连接合成模型'}</button>
+      <button class="ghost" data-owned="disconnect" ${real ? 'aria-label="断开模型"' : ''}>${real ? '断开' : '断开合成模型'}</button>
+      ${real ? '<button type="button" class="ghost" data-owned="openSessions">会话</button><button type="button" class="ghost" data-owned="openTools">业务工具</button>' : reconcile}
     </div>
     ${real ? '<p class="owned-model-status" role="status"></p>' : '<p class="agent-description">本地合成模型，用于验证对话功能。</p>'}
     <div class="owned-context"><p role="status" class="owned-status"></p><p class="owned-session"></p></div>
     ${real ? `<div class="owned-transcript" tabindex="0" aria-label="对话记录"><p class="owned-empty">选择模型并连接后即可发送消息。</p>${transcript}</div>` : tools + transcript}
     <div class="agent-compose">
       <label>${real ? '' : '验证消息'}<textarea aria-label="${real ? '模型消息' : '验证消息'}" maxlength="16000" placeholder="${real ? '输入消息…' : '草稿按会话保留在当前窗口；切换模式或隐藏模块不会清空'}"></textarea></label>
-      <div><button data-owned="send">${real ? '发送消息' : '发送验证消息'}</button><button data-owned="cancel">取消生成</button></div>
+      <div><button class="primary" data-owned="send">${real ? '发送消息' : '发送验证消息'}</button><button class="ghost" data-owned="cancel">取消生成</button></div>
     </div>
   </section>
   ${real ? `<dialog class="owned-session-dialog" aria-label="模型会话">
@@ -187,8 +197,12 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
     const atEnd = nearEnd();
     history.replaceChildren();
     for (const item of c?.messages || []) {
-      const article = document.createElement('article'), role = document.createElement('strong'), body = document.createElement('pre');
-      role.textContent = item.role === 'user' ? '你' : real ? '模型' : '合成模型'; body.textContent = item.text;
+      const article = document.createElement('article'), role = document.createElement('strong');
+      role.className = 'owned-role';
+      let body;
+      if (real && item.role !== 'user') { body = document.createElement('div'); body.className = 'owned-md'; body.innerHTML = renderMarkdown(item.text); }
+      else { body = document.createElement('pre'); body.textContent = item.text; }
+      role.textContent = item.role === 'user' ? '你' : real ? '模型' : '合成模型';
       article.dataset.role = item.role;
       article.dataset.seq = item.seq; if (item.truncated) article.dataset.truncated = 'true';
       article.append(role, body);
@@ -200,10 +214,12 @@ export function mountOwnedAgent(panel, { real = false, changed = () => {} } = {}
       history.append(article);
     }
     const output = q('.owned-output');
-    output.textContent = c?.liveText || c?.lastMessage?.text || '';
+    const liveText = c?.liveText || c?.lastMessage?.text || '';
+    if (real) output.innerHTML = renderMarkdown(liveText); else output.textContent = liveText;
     if (real) {
       const last = c?.messages?.at(-1);
-      output.hidden = !output.textContent || (last?.role === 'assistant' && last.text === output.textContent);
+      // The live card only exists while text is still streaming; once the reply is in the history it must not repeat it.
+      output.hidden = !liveText || (last?.role === 'assistant' && last.text === liveText);
       q('.owned-empty').hidden = !!c?.messages?.length || !output.hidden;
     }
     if (anchor) scrollView.scrollTop = anchor.top + scrollView.scrollHeight - anchor.height;

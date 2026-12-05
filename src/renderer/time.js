@@ -1,4 +1,4 @@
-import { createIcons, ChevronLeft, ChevronRight, Pencil, Trash2, Pin, CalendarPlus, Check, Flag, ArrowUp, ArrowDown } from 'lucide';
+import { createIcons, ChevronLeft, ChevronRight, Pencil, Trash2, Pin, CalendarPlus, Check, Flag, ArrowUp, ArrowDown, Settings, Download, Upload, History, RotateCcw, Archive } from 'lucide';
 import timeEntry from '../shared/time-entry.cjs';
 import todoInput from '../shared/todo-input.cjs';
 import timeView from '../shared/time-view.cjs';
@@ -9,13 +9,13 @@ import calendarActions from '../shared/calendar-actions.cjs';
 import { mountCalendarClock } from './calendar-clock.js';
 import calendarClock from '../shared/calendar-clock.cjs';
 import { mountTransfers } from './transfer-ui.js';
-const icons = { ChevronLeft, ChevronRight, Pencil, Trash2, Pin, CalendarPlus, Check, Flag, ArrowUp, ArrowDown };
+const icons = { ChevronLeft, ChevronRight, Pencil, Trash2, Pin, CalendarPlus, Check, Flag, ArrowUp, ArrowDown, Settings, Download, Upload, History, RotateCcw, Archive };
 const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => calendarClock.localDate(new Date());
 const clock = n=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
 const days=['周一','周二','周三','周四','周五','周六','周日'];
 const categories={homework:'日常任务',project:'长期任务',leisure:'休闲娱乐',review:'总结规划',errand:'临时琐事'};
-const button=(action,label,id='',glyph='',disabled=false)=>`<button type="button" data-time="${action}" data-id="${id}" title="${escape(label)}" aria-label="${escape(label)}" ${disabled?'disabled':''} ${glyph?'class="icon-button"':''}>${glyph?`<i data-lucide="${glyph}" aria-hidden="true"></i>`:escape(label)}</button>`;
+const button=(action,label,id='',glyph='',disabled=false,variant='')=>`<button type="button" data-time="${action}" data-id="${id}" title="${escape(label)}" aria-label="${escape(label)}" ${disabled?'disabled':''} class="${[glyph?'icon-button':'',variant].filter(Boolean).join(' ')}">${glyph?`<i data-lucide="${glyph}" aria-hidden="true"></i>`:escape(label)}</button>`;
 const input=(name,label,type,value='',attrs='')=>`<label>${label}<input name="${name}" aria-label="${label}" type="${type}" value="${escape(value)}" ${attrs}></label>`;
 const select=(name,label,options,value)=>`<label>${label}<select name="${name}" aria-label="${label}">${Object.entries(options).map(([id,text])=>`<option value="${escape(id)}" ${String(id)===String(value)?'selected':''}>${escape(text)}</option>`).join('')}</select></label>`;
 export function mountTime(calendarBody,todoBody) {
@@ -73,9 +73,9 @@ export function mountTime(calendarBody,todoBody) {
     const data=snapshot, state=data.state;
     for(const id of ['calendar','todos'])document.querySelector(`.module-entry[data-id="${id}"] small`).textContent=state?'本地时间库':'待创建学期';
     const semesterOptions=data.semesters.map(s=>`<option value="${s.id}" ${s.id===semesterId?'selected':''}>${escape(s.name||'未命名学期')}</option>`).join('');
-    calendar.innerHTML=`<div class="time-toolbar"><select aria-label="当前学期" data-control="semester" ${state?'':'disabled'}>${semesterOptions||'<option>尚无学期</option>'}</select>${button('new-semester','新建学期')}${state?button('settings','学期设置'):''}${button('import','导入')}${button('export','导出','','',!state)}${button('import-history','导入记录')}</div>`;
+    calendar.innerHTML=`<div class="time-toolbar"><select aria-label="当前学期" data-control="semester" ${state?'':'disabled'}>${semesterOptions||'<option>尚无学期</option>'}</select>${button('new-semester','新建学期','','',false,'ghost')}<span class="toolbar-end">${state?button('settings','学期设置','','settings'):''}${button('import','导入','','download')}${button('export','导出','','upload',!state)}${button('import-history','导入记录','','history')}</span></div>`;
     if(!state){calendar.insertAdjacentHTML('beforeend','<div class="empty-state"><p>尚无学期</p></div>');todos.innerHTML='<div class="empty-state"><p>尚无学期</p></div>';return;}
-    calendar.insertAdjacentHTML('beforeend',`<div class="time-toolbar">${button('previous','上一周','','chevron-left')}<strong>第 ${data.week}/${state.semester.totalWeeks} 周</strong>${button('next','下一周','','chevron-right')}${button('this-week','本周')}${button('locate-now','定位现在')}${button('grid-mode',gridMode==='halfhour'?'课表视图':'半小时视图')}${button('course-new','新建课程')}${button('reset-view','恢复时间视图')}</div>`);
+    calendar.insertAdjacentHTML('beforeend',`<div class="time-toolbar">${button('previous','上一周','','chevron-left')}<strong>第 ${data.week}/${state.semester.totalWeeks} 周</strong>${button('next','下一周','','chevron-right')}${button('this-week','本周','','',false,'ghost')}${button('locate-now','定位现在','','',false,'ghost')}${button('grid-mode',gridMode==='halfhour'?'课表视图':'半小时视图','','',false,'ghost')}${button('course-new','新建课程','','',false,'primary')}<span class="toolbar-end">${button('reset-view','恢复时间视图','','rotate-ccw')}</span></div>`);
     if(!data.dates.length) calendar.insertAdjacentHTML('beforeend','<div class="empty-state"><p>请在学期设置中选择首周周一</p></div>');
     else {
       const axisStart=Math.floor(Math.min(420,...data.blocks.map(block=>block.range[0]))/60)*60;
@@ -98,7 +98,7 @@ export function mountTime(calendarBody,todoBody) {
       calendar.insertAdjacentHTML('beforeend',`<div class="calendar-scroll"><div class="calendar-days"><span></span>${data.dates.map((day,i)=>`<span data-day="${day}" class="${day===today()?'today':''}">${days[i]}<small>${day.slice(5)}</small></span>`).join('')}</div><div class="calendar-axis ${gridMode}" data-start="${axisStart}" style="height:${axisHeight+20}px">${Array.from({length:25-axisStart/60},(_,i)=>`<span class="hour-label" style="top:${i*54}px">${i+axisStart/60}:00</span>`).join('')}${data.dates.map((day,i)=>`<div class="calendar-lane ${state.semester.holidays.some(h=>h.start<=day&&day<=h.end)?'holiday':''}" style="grid-column:${i+2};height:${axisHeight}px"></div>`).join('')}${gridMode==='period'?data.periods.map(([start,end],i)=>{const min=Number(start.slice(0,2))*60+Number(start.slice(3));return `<span class="period-line" style="top:${(min-axisStart)*.9}px">${i+1} · ${start}</span>`;}).join(''):''}${blockHTML}</div></div>`);
     }
     const list=data.todos[type];
-    todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办')}${button('repeat-new','重复计划')}${button('todo-trash','回收站')}</div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
+    todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办','','',false,'primary')}${button('repeat-new','重复计划','','',false,'ghost')}<span class="toolbar-end">${button('todo-trash','回收站','','archive')}</span></div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
     createIcons({icons});
     const scroller=calendar.querySelector('.calendar-scroll');if(scroller){scroller.scrollTop=scrollTop;scroller.scrollLeft=scrollLeft;}
     todos.querySelector('.todo-list').scrollTop=todoScroll;

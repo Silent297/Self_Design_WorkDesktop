@@ -1,0 +1,204 @@
+/* 设计令牌：颜色、字号、圆角、阴影、间距、动效。
+   浅色 = 方向 A 暖纸感配色；深色 = 方向 C 深色专注；控件密度按方向 B 现代极简。
+   改主题只改这个文件；styles.css 只引用变量。 */
+
+:root {
+  color-scheme: light;
+
+  /* 字体 */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "Sarasa Mono SC", ui-monospace, monospace;
+
+  /* 字号阶梯 */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-2xl: 24px;
+
+  /* 圆角 */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-pill: 999px;
+
+  /* 间距 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+
+  /* 动效 */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+
+  /* 中性色 · 浅色 */
+  --bg: #F6F3EE;
+  --surface: #FFFFFF;
+  --surface-2: #FBF9F6;
+  --surface-3: #F1EDE6;
+  --overlay: #FFFFFF;
+  --border-subtle: #EFEAE2;
+  --border: #E7E0D6;
+  --border-strong: #D5CBBE;
+  --text: #2A2623;
+  --text-2: #6F665C;
+  --text-3: #9C9286;
+
+  /* 语义色 */
+  --accent: #2F6F5E;
+  --accent-hover: #275E4F;
+  --accent-soft: #E3EFE9;
+  --accent-line: #BFD8CD;
+  --accent-contrast: #FFFFFF;
+  --focus: #2F6F5E;
+  --link: #1F5FA8;
+  --danger: #B42318;
+  --danger-soft: #FBE9E6;
+  --danger-line: #F1C4BD;
+  --warning: #8A5209;
+  --warning-soft: #FDF1D6;
+  --warning-line: #EFD9A6;
+  --success: #2E7D4F;
+  --success-soft: #E3F2E8;
+  --info: #1D5FA8;
+  --info-soft: #E4EEF9;
+  --now: #D9483B;
+  --now-contrast: #FFFFFF;
+
+  /* 模块色（顶栏标签、面板图标、首页入口） */
+  --mod-green: #2F6F5E;
+  --mod-green-tint: #E3EFE9;
+  --mod-blue: #2B6CB0;
+  --mod-blue-tint: #E4EEF9;
+  --mod-pink: #B4527A;
+  --mod-pink-tint: #F9E6EE;
+  --mod-violet: #6B56B0;
+  --mod-violet-tint: #ECE7F8;
+
+  /* 分类色：课程（major / general）与待办类别（作业 / 项目 / 休闲 / 复习 / 杂务） */
+  --cat-major-bg: #F7E9BC;
+  --cat-major-line: #D9B84A;
+  --cat-major-text: #5F4A0C;
+  --cat-general-bg: #D9EFEA;
+  --cat-general-line: #8CCFC3;
+  --cat-general-text: #14544C;
+  --cat-homework-bg: #FBDDBE;
+  --cat-homework-line: #E8A15C;
+  --cat-homework-text: #7A4310;
+  --cat-project-bg: #E6DAF7;
+  --cat-project-line: #B79CE6;
+  --cat-project-text: #46327A;
+  --cat-leisure-bg: #D8EDD5;
+  --cat-leisure-line: #93CE8F;
+  --cat-leisure-text: #1E5A2A;
+  --cat-review-bg: #D8E5F8;
+  --cat-review-line: #93B8EA;
+  --cat-review-text: #1C3A6E;
+  --cat-errand-bg: #F9DCE2;
+  --cat-errand-line: #E6A3B1;
+  --cat-errand-text: #7E2A3C;
+
+  /* 阴影（暖色调，贴合纸感底色） */
+  --shadow-1: 0 1px 2px rgba(42, 38, 35, .05);
+  --shadow-2: 0 6px 18px rgba(42, 38, 35, .10), 0 1px 3px rgba(42, 38, 35, .06);
+  --shadow-3: 0 16px 44px rgba(42, 38, 35, .18), 0 2px 6px rgba(42, 38, 35, .08);
+  --backdrop: rgba(30, 26, 22, .42);
+
+  /* CodeMirror 语法色（由 HighlightStyle 引用，随主题切换） */
+  --cm-meta: #8C8378;
+  --cm-keyword: #7A4E9B;
+  --cm-url: #1F5FA8;
+  --cm-string: #9A5B2A;
+  --cm-number: #9A5B2A;
+  --cm-comment: #8C8378;
+  --cm-variable: #1F6F8B;
+  --cm-type: #2E7D4F;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #121416;
+  --surface: #191C1F;
+  --surface-2: #1F2327;
+  --surface-3: #272C31;
+  --overlay: #22272C;
+  --border-subtle: #23282D;
+  --border: #2B3137;
+  --border-strong: #3A424A;
+  --text: #E8E6E3;
+  --text-2: #A29C94;
+  --text-3: #6E6962;
+
+  --accent: #5FCFB4;
+  --accent-hover: #7ADCC4;
+  --accent-soft: #17332C;
+  --accent-line: #2A5A4D;
+  --accent-contrast: #0F1A17;
+  --focus: #5FCFB4;
+  --link: #8AB8F0;
+  --danger: #F28B82;
+  --danger-soft: #3A1F1C;
+  --danger-line: #5A2E29;
+  --warning: #E9B949;
+  --warning-soft: #352B16;
+  --warning-line: #54431F;
+  --success: #6FCF97;
+  --success-soft: #1B3326;
+  --info: #7FB2F0;
+  --info-soft: #1B2A3D;
+  --now: #F28B82;
+  --now-contrast: #1F1210;
+
+  --mod-green: #5FCFB4;
+  --mod-green-tint: #17332C;
+  --mod-blue: #7FB2F0;
+  --mod-blue-tint: #1B2A3D;
+  --mod-pink: #F0A3C0;
+  --mod-pink-tint: #3A1F29;
+  --mod-violet: #B6A4F0;
+  --mod-violet-tint: #272040;
+
+  --cat-major-bg: #3A3218;
+  --cat-major-line: #B79A3C;
+  --cat-major-text: #F2DE9B;
+  --cat-general-bg: #16332F;
+  --cat-general-line: #4FA898;
+  --cat-general-text: #A8E6DA;
+  --cat-homework-bg: #3B2A17;
+  --cat-homework-line: #C98A45;
+  --cat-homework-text: #F7CFA0;
+  --cat-project-bg: #2C2440;
+  --cat-project-line: #9B82D6;
+  --cat-project-text: #D6C8F5;
+  --cat-leisure-bg: #1B3320;
+  --cat-leisure-line: #6DB36A;
+  --cat-leisure-text: #BFE6BB;
+  --cat-review-bg: #1A2A40;
+  --cat-review-line: #6E9BD6;
+  --cat-review-text: #BCD6F5;
+  --cat-errand-bg: #3A1F27;
+  --cat-errand-line: #C97F90;
+  --cat-errand-text: #F3C3CD;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow-2: 0 6px 18px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .35);
+  --shadow-3: 0 16px 44px rgba(0, 0, 0, .6), 0 2px 6px rgba(0, 0, 0, .4);
+  --backdrop: rgba(0, 0, 0, .6);
+
+  --cm-meta: #8A847B;
+  --cm-keyword: #C9A6E8;
+  --cm-url: #8AB8F0;
+  --cm-string: #E8B98A;
+  --cm-number: #E8B98A;
+  --cm-comment: #8A847B;
+  --cm-variable: #7CC8E0;
+  --cm-type: #8FD8AE;
+}

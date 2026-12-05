@@ -20,7 +20,9 @@ const sources=hashes();
  const setOpen=filename=>app.evaluate(({dialog},filename)=>{dialog.showOpenDialog=async()=>filename?{canceled:false,filePaths:[filename]}:{canceled:true};},filename);
  const choose=async()=>{await setOpen(vault);await command('pick');await page.locator('.notes-root').filter({hasText:'synthetic-vault'}).waitFor();await ready();};
  const open=async filename=>{await page.locator(`.notes-tree button[data-path="${filename}"]`).click();await page.locator('.notes-path').filter({hasText:filename}).waitFor();await ready();};
- const edit=async text=>{await editor().click();await page.keyboard.press('Control+A');await page.keyboard.insertText(text);await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();};
+ // Focus the first line rather than the centre of the content: in a short panel the centre can sit below the visible editor.
+ const focusEditor=()=>page.locator('.notes-editor .cm-line').first().click();
+ const edit=async text=>{await focusEditor();await page.keyboard.press('Control+A');await page.keyboard.insertText(text);await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();};
  const saved=async()=>{await status().filter({hasText:'已保存到原 Markdown 文件'}).waitFor();await ready();assert.equal(await page.locator('[data-note="save"]').isDisabled(),true);};
  const dialog=()=>page.locator('.notes-leave-dialog[open]');
  const dismiss=async choice=>{await dialog().locator(`[data-choice="${choice}"]`).click();await dialog().waitFor({state:'detached'});await ready();};
@@ -147,7 +149,7 @@ const sources=hashes();
   await check('one-megabyte-note-load-preview-and-editor-remain-operable',async()=>{
    const begin=Date.now();await open('长文.md');metrics.largeNoteBytes=fs.statSync(path.join(vault,'长文.md')).size;await page.locator('.notes-preview h1').getByText('长文',{exact:true}).waitFor();metrics.largeOpenAndPreviewMs=Date.now()-begin;
    await mode('inline').click();await editor().locator('.note-inline-heading-1').getByText('长文',{exact:true}).waitFor();
-   await mode('source').click();await editor().click();await page.keyboard.press('Control+Home');await page.keyboard.insertText('修改');await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();await command('save');await saved();assert.ok(fs.readFileSync(path.join(vault,'长文.md'),'utf8').startsWith('修改# 长文'));
+   await mode('source').click();await focusEditor();await page.keyboard.press('Control+Home');await page.keyboard.insertText('修改');await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();await command('save');await saved();assert.ok(fs.readFileSync(path.join(vault,'长文.md'),'utf8').startsWith('修改# 长文'));
   });
   await check('narrow-125-percent-zoom-and-native-capture-show-usable-editor',async()=>{
    await open('另一个.md');await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(820,600);w.webContents.setZoomFactor(1.25);});await page.getByRole('button',{name:'放大笔记',exact:true}).click();await mode('split').click();

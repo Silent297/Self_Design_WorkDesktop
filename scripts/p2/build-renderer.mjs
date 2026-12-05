@@ -54,6 +54,7 @@ const notices = [...bundledPackages].sort().map(directory => {
 fs.writeFileSync(path.join(dist, 'THIRD_PARTY_NOTICES.txt'), `Bundled WorkDesktop dependencies\n\n${notices.join('\n\n-----\n\n')}\n`);
 
 fs.copyFileSync(path.join(rendererDir, 'index.html'), path.join(dist, 'index.html'));
+fs.copyFileSync(path.join(rendererDir, 'tokens.css'), path.join(dist, 'tokens.css'));
 fs.copyFileSync(path.join(rendererDir, 'styles.css'), path.join(dist, 'styles.css'));
 fs.writeFileSync(path.join(dist, 'build-meta.json'), JSON.stringify({
   generatedAt: new Date().toISOString(),

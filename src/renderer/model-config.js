@@ -13,6 +13,7 @@ export function mountModelConfig(panel) {
   const picker = real.querySelector('[data-active-model]');
   const button = document.createElement('button');
   button.textContent = '模型配置';
+  button.className = 'ghost';
   button.dataset.modelOpen = '';
   real.querySelector('.agent-tools').append(button);
 

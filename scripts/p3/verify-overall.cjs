@@ -1,7 +1,7 @@
 const {_electron}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {randomUUID,createHash}=require('node:crypto');
-const {prepare,root}=require('./runtime.cjs');
+const {prepare,root,choosePreset}=require('./runtime.cjs');
 const runDir=path.join(root,'_work/p3',`p3-04-${Date.now()}-${randomUUID().slice(0,8)}`);
 fs.mkdirSync(runDir,{recursive:true});
 const profile=path.join(runDir,'profile'),results=[],errors=[];
@@ -158,7 +158,7 @@ let app,page,failure=null,currentCheck;
    await app.evaluate(({ipcMain})=>{ipcMain.removeHandler('time:call');ipcMain.handle('time:call',global.__p3TimeHandler);delete global.__p3TimeHandler;delete global.__p3ReleaseSave;});
   });
   await check('zoomed-business-layout-keeps-controls-reachable-and-no-overlap',async()=>{
-   await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();
+   await choosePreset(page,'agent');
    for(const [width,height,zoom]of [[1366,768,1],[1440,900,1.25],[820,600,1.25]]){
     await app.evaluate(({BrowserWindow},[w,h,z])=>{const win=BrowserWindow.getAllWindows()[0];win.setSize(w,h);win.webContents.setZoomFactor(z);},[width,height,zoom]);await page.waitForTimeout(120);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

@@ -9,7 +9,7 @@ const results=[],errors=[];let app,page,failure=null,originalState,overwriteId,a
  const runtime=prepare(),env={...process.env,P3_USER_DATA:path.join(runDir,'profile')};delete env.ELECTRON_RUN_AS_NODE;
  const launch=async()=>{app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});page=await app.firstWindow();page.on('pageerror',e=>errors.push(String(e)));await page.waitForSelector('.module-entry',{state:'attached'});await page.waitForFunction(()=>!document.querySelector('#app').inert);};
  const command=name=>page.locator(`[data-time="${name}"]`).first().click(),label=name=>page.getByLabel(name,{exact:true}),dialog=()=>page.locator('dialog[open]');
- const closed=()=>page.waitForFunction(()=>!document.querySelector('dialog').open),cancel=async()=>{await dialog().getByRole('button',{name:'取消',exact:true}).click();await closed();};
+ const closed=()=>page.waitForFunction(()=>!document.querySelector('.time-dialog').open),cancel=async()=>{await dialog().getByRole('button',{name:'取消',exact:true}).click();await closed();};
  const read=()=>page.evaluate(async()=>(await window.workbench.time('snapshot',{today:'2026-11-12',sortBy:'priority'})).data),history=()=>page.evaluate(()=>window.workbench.transfer('list',{}));
  const setOpen=filename=>app.evaluate(({dialog},filename)=>{dialog.showOpenDialog=async()=>filename?{canceled:false,filePaths:[filename]}:{canceled:true};},filename);
  const setSave=filename=>app.evaluate(({dialog},filename)=>{dialog.showSaveDialog=async()=>filename?{canceled:false,filePath:filename}:{canceled:true};},filename);
@@ -21,7 +21,7 @@ const results=[],errors=[];let app,page,failure=null,originalState,overwriteId,a
  const mutate=changes=>page.evaluate(async changes=>{const {data:{state}}=await window.workbench.time('snapshot',{today:'2026-11-12',sortBy:'priority'});return window.workbench.time('mutate',{semesterId:state.semester.id,expectedRevision:state.revision,idempotencyKey:crypto.randomUUID(),changes});},changes);
  try{
   await launch();await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,900));await page.locator('.module-entry[data-id="calendar"]').click();
-  await check('real-native-open-cancel-is-zero-write',async()=>{const before=await read();await command('import');await pick();await nativeCancel('选择时间管理 JSON');await page.waitForFunction(()=>document.querySelector('dialog').getAttribute('aria-busy')==='false');await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());assert.deepEqual(await read(),before);assert.equal(await apply().isDisabled(),true);await cancel();});
+  await check('real-native-open-cancel-is-zero-write',async()=>{const before=await read();await command('import');await pick();await nativeCancel('选择时间管理 JSON');await page.waitForFunction(()=>document.querySelector('.time-dialog').getAttribute('aria-busy')==='false');await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());assert.deepEqual(await read(),before);assert.equal(await apply().isDisabled(),true);await cancel();});
   await command('new-semester');await label('学期名称').fill('导入前合成学期');await dialog().getByRole('button',{name:'保存',exact:true}).click();await closed();originalState=(await read()).state;
   await check('real-native-save-cancel-is-zero-write',async()=>{await command('export');await dialog().getByRole('button',{name:'选择位置并导出',exact:true}).click();await nativeCancel('导出时间管理 JSON');await closed();assert.deepEqual((await read()).state,originalState);});
   await check('untrusted-frame-and-arbitrary-paths-are-rejected',async()=>{
@@ -62,7 +62,7 @@ const results=[],errors=[];let app,page,failure=null,originalState,overwriteId,a
   assert.deepEqual(errors,[]);
  }catch(error){failure=String(error.stack||error);if(page&&!page.isClosed()){
    await page.screenshot({path:path.join(runDir,'failure.png')}).catch(()=>{});
-   const diagnostic=await page.evaluate(()=>({busy:document.querySelector('dialog')?.getAttribute('aria-busy'),open:document.querySelector('dialog')?.open,disabled:document.querySelector('[data-dismiss]')?.disabled,onclick:String(document.querySelector('[data-dismiss]')?.onclick),error:document.querySelector('.form-error')?.textContent}));
+   const diagnostic=await page.evaluate(()=>({busy:document.querySelector('.time-dialog')?.getAttribute('aria-busy'),open:document.querySelector('.time-dialog')?.open,disabled:document.querySelector('[data-dismiss]')?.disabled,onclick:String(document.querySelector('[data-dismiss]')?.onclick),error:document.querySelector('.form-error')?.textContent}));
    fs.writeFileSync(path.join(runDir,'failure-dom.json'),JSON.stringify(diagnostic,null,2),{flag:'wx'});
  }}
  finally{if(app)await app.close();}

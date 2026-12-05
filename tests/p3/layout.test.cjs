@@ -33,6 +33,15 @@ test('session collapse and reset', () => {
   assert.equal(transition(defaults(),'sessions').sessionsCollapsed,true);
   assert.deepEqual(transition(transition(defaults(),'open','agent'),'reset'),defaults());
 });
+test('theme cycles system, light and dark; older files fall back to system', () => {
+  assert.equal(defaults().theme,'system');
+  assert.equal(transition(defaults(),'theme').theme,'light');
+  assert.equal(transition(transition(defaults(),'theme'),'theme').theme,'dark');
+  assert.equal(transition(transition(transition(defaults(),'theme'),'theme'),'theme').theme,'system');
+  const legacy = { ...defaults() }; delete legacy.theme;
+  assert.equal(validate(legacy).theme,'system');
+  assert.throws(() => validate({ ...defaults(), theme: 'sepia' }));
+});
 for (const patch of [{open:['unknown']},{open:['notes','agent']},{horizontal:NaN},{vertical:0},{maximized:'agent'},{path:'secret'},{version:2}]) {
   test(`reject illegal preferences ${JSON.stringify(patch)}`, () => assert.throws(() => validate({...defaults(),...patch})));
 }

@@ -24,7 +24,7 @@ function checkOriginals(stage){for(const record of manifest.records){const now=r
   let parent=page.locator('.notes-tree');for(const part of name.split('/').slice(0,-1)){const escaped=part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),summary=parent.locator(':scope > details > summary').filter({hasText:new RegExp('^'+escaped+'$')}),details=summary.locator('..');if(await details.getAttribute('open')===null)await summary.click();await details.locator(':scope > div > *').first().waitFor({state:'attached'});await ready();parent=details.locator(':scope > div');}
   await page.locator(`.notes-tree [data-path="${name}"]`).click();await current(name);await ready();
  };
- const edit=async text=>{await mode('source');await editor().click();await page.keyboard.press('Control+A');await page.keyboard.insertText(text);await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();};
+ const edit=async text=>{await mode('source');await page.locator('.notes-editor .cm-line').first().click();await page.keyboard.press('Control+A');await page.keyboard.insertText(text);await page.locator('.notes-path').filter({hasText:'未保存'}).waitFor();};
  const checkpoint=()=>page.locator('.notes-recovery').filter({hasText:'本地草稿已暂存'}).waitFor();
  const check=async(name,fn)=>{currentCheck=name;await fn();results.push({name,pass:true});console.log('PASS '+name);};
  const capture=async name=>{const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(runDir,name),Buffer.from(png,'base64'),{flag:'wx'});};

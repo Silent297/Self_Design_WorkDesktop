@@ -1,6 +1,7 @@
 const IDS = ['calendar', 'todos', 'notes', 'agent'];
+const THEMES = ['system', 'light', 'dark'];
 const defaults = () => ({ version: 1, view: 'home', open: ['calendar', 'todos'], horizontal: 0.6,
-  vertical: 0.5, maximized: null, sessionsCollapsed: false });
+  vertical: 0.5, maximized: null, sessionsCollapsed: false, theme: 'system' });
 function validate(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid layout');
   const base = defaults();
@@ -11,8 +12,10 @@ function validate(value) {
     || !Number.isFinite(value.horizontal) || value.horizontal < 0.35 || value.horizontal > 0.75
     || !Number.isFinite(value.vertical) || value.vertical < 0.25 || value.vertical > 0.75
     || (value.maximized !== null && !value.open.includes(value.maximized))
-    || typeof value.sessionsCollapsed !== 'boolean') throw Error('Invalid layout');
-  return { ...value, open: [...value.open] };
+    || typeof value.sessionsCollapsed !== 'boolean'
+    || (value.theme !== undefined && !THEMES.includes(value.theme))) throw Error('Invalid layout');
+  // Layout files written before the theme switch carry no theme key; fill it so callers always see a complete state.
+  return { ...base, ...value, open: [...value.open] };
 }
 function transition(state, action, id) {
   const next = validate(state);
@@ -28,6 +31,7 @@ function transition(state, action, id) {
   else if (action === 'home') next.view = 'home';
   else if (action === 'workspace') next.view = next.open.length ? 'workspace' : 'home';
   else if (action === 'sessions') next.sessionsCollapsed = !next.sessionsCollapsed;
+  else if (action === 'theme') next.theme = THEMES[(THEMES.indexOf(next.theme) + 1) % THEMES.length];
   else if (action === 'preset') {
     if (!['time', 'notes', 'agent'].includes(id)) throw Error('Unknown preset');
     next.open = ['calendar', 'todos', ...(id === 'time' ? [] : [id])];
@@ -36,4 +40,4 @@ function transition(state, action, id) {
   else throw Error('Unknown action');
   return validate(next);
 }
-module.exports = { IDS, defaults, validate, transition };
+module.exports = { IDS, THEMES, defaults, validate, transition };

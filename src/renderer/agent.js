@@ -3,7 +3,7 @@ import { mountModelConfig } from './model-config.js';
 
 export function mountAgent(panel) {
   panel.classList.add('agent-body');
-  panel.innerHTML = `<div class="agent-mode-tools agent-tools" role="group" aria-label="Agent 模式">
+  panel.innerHTML = `<div class="agent-mode-tools" role="group" aria-label="Agent 模式">
     <button data-agent-mode="real" data-real-open aria-controls="agent-real-view">模型对话</button>
     <button data-agent-mode="synthetic" data-owned-open aria-controls="agent-synthetic-view">合成验证</button>
     </div><p class="agent-background" role="status"></p><div class="agent-views"></div>`;

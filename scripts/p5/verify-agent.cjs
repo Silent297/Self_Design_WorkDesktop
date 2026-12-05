@@ -1,7 +1,7 @@
 const {_electron}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {randomUUID,createHash}=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {DatabaseSync}=require('node:sqlite');
-const {root,prepare}=require('../p3/runtime.cjs');
+const {root,prepare,choosePreset}=require('../p3/runtime.cjs');
 const runDir=path.join(root,'_work/p5',`p5-01b5b-desktop-${Date.now()}-${randomUUID().slice(0,8)}`);fs.mkdirSync(runDir,{recursive:true});
 const sourceFiles=['src/main/main.cjs','src/main/agent/gateway-peer.cjs','src/main/agent/desktop-agent.cjs','src/main/agent/request-journal.cjs','src/main/agent/controlled-conversation.cjs','src/preload/preload.cjs','src/renderer/agent.js','src/renderer/gateway-agent.js','src/renderer/owned-agent.js','src/renderer/notes.js','src/renderer/model-config.js','src/renderer/workspace.js','src/renderer/styles.css','tests/p5/fixture.cjs','tests/p5/agent.test.cjs','tests/p5/journal.test.cjs','tests/p5/journal-child.cjs','tests/p5/conversation.test.cjs','scripts/p5/verify-agent.cjs','scripts/p3/verify-layout.cjs','scripts/p3/verify-overall.cjs','package.json','dist/renderer.js'];
 sourceFiles.push('src/main/agent/owned-conversation-service.cjs','tests/p5/service.test.cjs');
@@ -265,8 +265,8 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    await page.waitForFunction(()=>!document.querySelector('[data-agent-view="synthetic"] [data-owned="cancel"]').disabled);
    await synthetic.locator('[data-owned="cancel"]').click();await waitState(async()=>!!(await window.workbench.ownedAgent('status')).data.conversation?.canSend);const canceled=(await ownedStatus()).data.conversation.requestId;await page.waitForTimeout(400);assert.equal((await ownedStatus()).data.conversation.requestId,canceled);
    await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setContentSize(872,580);w.webContents.setZoomFactor(1);});await page.waitForTimeout(200);
-   await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();await page.waitForTimeout(200);
-   const panel=await page.locator('[data-module="agent"]').boundingBox();assert.ok(panel.width>=305&&panel.width<=312,JSON.stringify(panel));assert.ok(panel.height>=152&&panel.height<=164,JSON.stringify(panel));
+   await choosePreset(page,'agent');await page.waitForTimeout(200);
+   const panel=await page.locator('[data-module="agent"]').boundingBox();assert.ok(panel.width>=300&&panel.width<=312,JSON.stringify(panel));assert.ok(panel.height>=198&&panel.height<=210,JSON.stringify(panel));
    const narrow=await synthetic.locator('.agent-main').evaluate(n=>({cw:n.clientWidth,sw:n.scrollWidth,ch:n.clientHeight,sh:n.scrollHeight}));assert.ok(narrow.sw<=narrow.cw+1);assert.ok(narrow.sh>narrow.ch);
    await page.getByLabel('验证消息',{exact:true}).scrollIntoViewIfNeeded();assert.equal(await page.getByLabel('验证消息',{exact:true}).isVisible(),true);await synthetic.locator('[data-owned="send"]').scrollIntoViewIfNeeded();assert.equal(await synthetic.locator('[data-owned="send"]').isVisible(),true);
    const sendBox=await synthetic.locator('[data-owned="send"]').boundingBox();assert.ok(sendBox.x>=panel.x-1&&sendBox.x+sendBox.width<=panel.x+panel.width+1);
@@ -277,8 +277,8 @@ const createFileFixtureProposal=async({notesRoot,privateRoot,baseHash,after})=>{
    await page.getByLabel('显示名称',{exact:true}).fill('小窗口测试模型');await page.getByLabel('模型 API 基础地址',{exact:true}).fill('https://narrow.invalid/v1');await page.getByLabel('模型名称',{exact:true}).fill('narrow-test-model');await page.getByLabel('模型 API 密钥',{exact:true}).fill('narrow-fake-secret');await page.getByRole('button',{name:'保存模型',exact:true}).click();await page.locator('.model-config-status').filter({hasText:'模型已保存'}).waitFor();
    await page.locator('[data-model-close]').click();await page.waitForFunction(()=>!document.querySelector('dialog[open]')&&!document.querySelector('.model-config-dialog'),null,{timeout:3000});assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('.model-config-dialog').count(),0);await selectMode('synthetic');
    await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setMinimumSize(320,400);w.setContentSize(390,800);w.webContents.setZoomFactor(1);});await page.waitForTimeout(250);
-   await page.locator('#workspace [data-action="preset"][data-id="agent"]').click();await page.waitForTimeout(200);
-   const mobilePanel=await page.locator('[data-module="agent"]').boundingBox();assert.ok(mobilePanel.height>=290&&mobilePanel.height<=310,JSON.stringify(mobilePanel));
+   await choosePreset(page,'agent');await page.waitForTimeout(200);
+   const mobilePanel=await page.locator('[data-module="agent"]').boundingBox();assert.ok(mobilePanel.height>=316&&mobilePanel.height<=324,JSON.stringify(mobilePanel));
    const mobile=await synthetic.locator('.agent-main').evaluate(n=>({cw:n.clientWidth,sw:n.scrollWidth,ch:n.clientHeight,sh:n.scrollHeight}));assert.ok(mobile.sw<=mobile.cw+1);assert.ok(mobile.sh>mobile.ch);
    await page.getByLabel('验证消息',{exact:true}).scrollIntoViewIfNeeded();assert.equal(await page.getByLabel('验证消息',{exact:true}).isVisible(),true);await synthetic.locator('[data-owned="send"]').scrollIntoViewIfNeeded();assert.equal(await synthetic.locator('[data-owned="send"]').isVisible(),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
