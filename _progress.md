@@ -2,6 +2,10 @@
 
 > 项目：Self_Design_WorkDesktop | 更新：2026-12-05 by qoder | 台账：T0017（规划）、T0020（P1）、T0029（P2-01）、T0033（P2-02）、T0040（P2-03）、T0041（P2-04）、T0042（P2-05）、T0043（P3-01）、T0044（P3-02）、T0045（Git 约定）、T0046（P3-03A）、T0047（启动修复）、T0048（P3-03B1）、T0049（P3-03B2）、T0050（P3-03B3）、T0060（P3-03B4）、T0061（P3-03B5）、T0062（P3-03B6）、T0065（P3-03B7）、T0068（P3-04）、T0069（P4-01）、T0071（P4-02）、T0073（P4-03）、T0113（P6-04）、T0190（界面重制调研）、T0191（界面重制实现，待开工）
 
+## 2026-12-05 发布 v0.2.0 预览版（T0195）
+
+- [x] 2026-12-05 by codex：公开发布 [v0.2.0 Windows x64 预览版](https://github.com/Silent297/Self_Design_WorkDesktop/releases/tag/v0.2.0)，标签指向独立 Windows 验收提交 `f07a702`，该标签包含新版 README。安装包、校验值、源码清单、安装回执和内置 Agent 回执均核对 GitHub 端 SHA-256，匿名安装包下载返回正确长度。参见 [Windows 验收](https://github.com/Silent297/Self_Design_WorkDesktop/actions/runs/47485327057) 和 [发布核验](_work/releases/v0.2.0-check-f07a702/github-release-verification.json)。
+
 ## 2026-12-05 v0.2.0 预览版准备（T0194）
 
 - [x] 2026-12-05 by codex：同步应用和锁文件版本为 `0.2.0`，README 与发布说明补充内置 Agent、旧 DSH 会话、备份升级及回退方式。[v0.2.0 发布说明](docs/v0.2.0发布.md)
