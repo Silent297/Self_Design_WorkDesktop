@@ -408,7 +408,7 @@ test('v1 schema upgrades transactionally without losing time data; unknown versi
   ok(f.api.mutate({ semesterId: f.semesterId, changes: [todoChange()], expectedRevision: f.read().revision, idempotencyKey: randomUUID() }));
   f.close();
   const db = new DatabaseSync(f.filename);
-  db.exec(`ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
+  db.exec(`ALTER TABLE todos DROP COLUMN category_detail; ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
     DROP TABLE proposal_sources; DROP TABLE approvals; ALTER TABLE executions DROP COLUMN approval_id;
     DROP TABLE migration_id_map; DROP TABLE migration_batches; DROP TABLE file_snapshots; DROP TABLE file_operations;
     DELETE FROM schema_migrations WHERE version>1; PRAGMA user_version=1;`);
@@ -416,7 +416,7 @@ test('v1 schema upgrades transactionally without losing time data; unknown versi
   f.reopen();
   assert.equal(f.read().todos.length, 1);
   const upgraded = new DatabaseSync(f.filename);
-  assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 5);
+  assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 6);
   assert.equal(upgraded.prepare('PRAGMA foreign_key_check').all().length, 0);
   upgraded.close();
 });
@@ -426,7 +426,7 @@ test('schema upgrade failure rolls back DDL and retains v1 business data', t => 
   ok(f.api.mutate({ semesterId: f.semesterId, changes: [todoChange()], expectedRevision: f.read().revision, idempotencyKey: randomUUID() }));
   f.close();
   const db = new DatabaseSync(f.filename);
-  db.exec(`ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
+  db.exec(`ALTER TABLE todos DROP COLUMN category_detail; ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
     DROP TABLE proposal_sources; DROP TABLE approvals; ALTER TABLE executions DROP COLUMN approval_id;
     DROP TABLE migration_id_map; DROP TABLE migration_batches; DROP TABLE file_snapshots; DROP TABLE file_operations;
     DELETE FROM schema_migrations WHERE version>1;

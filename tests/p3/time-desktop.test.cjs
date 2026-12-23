@@ -131,8 +131,8 @@ test('todo recycle bin backfills dated legacy completions and gives uncertain on
   svc.close();
 
   const db = new DatabaseSync(filename);
-  db.exec(`ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
-    DELETE FROM schema_migrations WHERE version=5; PRAGMA user_version=4;`);
+  db.exec(`ALTER TABLE todos DROP COLUMN category_detail; ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
+    DELETE FROM schema_migrations WHERE version>=5; PRAGMA user_version=4;`);
   db.prepare('DELETE FROM executions WHERE semester_id=?').run(second.id);
   db.close();
   t.mock.timers.setTime(new Date(2026, 10, 20, 12).getTime());
@@ -155,4 +155,34 @@ test('desktop time: conflict preview is read-only and excludes the moved record 
  const state=read(svc).state,input={semesterId:state.semester.id,candidate:{entityType:'schedule',entityId:scheduleId,baseVersion:1,op:'update',after:{startTime:'09:30',endTime:'10:30'}}};
  good(svc.call('conflicts',input));assert.deepEqual(read(svc).state,state);
  assert.equal(svc.call('conflicts',{...input,candidate:{entityType:'schedule',op:'create',after:{todoId,date:'2026-11-12',startPeriod:1,endPeriod:1,startTime:'09:30',endTime:'10:30'}}}).error.code,'CONFLICT');assert.deepEqual(read(svc).state,state);
+});
+
+test('desktop time: v5 categories and linked schedules survive v6, custom colors round-trip and reset', t => {
+  const file = path.join(testDirectory('category-v5-'), 'time.sqlite');
+  const initial = createDesktopTime(file);
+  seed(initial);
+  const id = randomUUID();
+  good(mutate(initial, [
+    { entityType:'todo', entityId:id, op:'create', after:{title:'Synthetic',category:'review'} },
+    { entityType:'schedule', entityId:randomUUID(), op:'create',
+      after:{todoId:id,date:'2026-11-10',startPeriod:1,endPeriod:2} },
+  ]));
+  const before = read(initial).state;
+  initial.close();
+  const db = new DatabaseSync(file);
+  db.exec('ALTER TABLE todos DROP COLUMN category_detail; DELETE FROM schema_migrations WHERE version=6; PRAGMA user_version=5;');
+  db.close();
+  const svc = createDesktopTime(file);
+  t.after(() => svc.close());
+  assert.deepEqual(read(svc).state, before);
+  const change = category => mutate(svc, [{ entityType:'todo', entityId:id, op:'update',
+    baseVersion:read(svc).state.todos[0].version, after:{category} }]);
+  for (const invalid of ['new','custom:red:测试','custom:#ffffff: ','custom:#ffffff:'+'X'.repeat(21),'__proto__']) {
+    assert.equal(change(invalid).error.code, 'VALIDATION_ERROR');
+  }
+  for (const category of ['research','custom:#a033ef:周末阅读','review']) {
+    good(change(category));
+    assert.equal(read(svc).state.todos[0].category, category);
+    assert.deepEqual(read(svc).state.schedules, before.schedules);
+  }
 });

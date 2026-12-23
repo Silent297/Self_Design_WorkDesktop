@@ -1,3 +1,4 @@
+const { describe: describeCategory } = require('../../shared/todo-category.cjs');
 const { createHash } = require('node:crypto');
 // Legacy period/scoring semantics: time_manage v1.4.3 (MIT, Silent297).
 
@@ -102,7 +103,7 @@ function normalize(type, input, old = null) {
     });
   } else if (type === 'todo') {
     item.title = text(item.title, 100, 'todo title');
-    check(['homework', 'project', 'leisure', 'review', 'errand'].includes(item.category), 'Invalid category');
+    check(describeCategory(item.category), 'Invalid category');
     check(['normal', 'routine', 'undated'].includes(item.todoType), 'Invalid todoType');
     if (item.dueDate != null) date(item.dueDate);
     check(item.todoType === 'normal' || item.dueDate === null, 'Only normal todos may have a due date');

@@ -1,3 +1,4 @@
+const { original } = require('../../shared/todo-category.cjs');
 const { DatabaseSync, backup } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
@@ -195,7 +196,7 @@ class Storage {
         }
         const versions = this.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all();
         const version = this.db.prepare('PRAGMA user_version').get().user_version;
-        check([1, 2, 3, 4, 5].includes(version) && versions.length === version
+        check([1, 2, 3, 4, 5, 6].includes(version) && versions.length === version
           && versions.every((row, index) => row.version === index + 1), 'Unsupported database schema');
         if (version === 1) {
           this.db.exec(FILE_SCHEMA);
@@ -218,6 +219,12 @@ class Storage {
           backfillTodoCompletions(this, localDate(now));
           this.db.prepare('INSERT INTO schema_migrations VALUES(5,?)').run(now.toISOString());
           this.db.exec('PRAGMA user_version=5');
+        }
+        if (version <= 5) {
+          // Preserve the original constrained category and existing foreign keys.
+          this.db.exec('ALTER TABLE todos ADD COLUMN category_detail TEXT;');
+          this.db.prepare('INSERT INTO schema_migrations VALUES(6,?)').run(new Date().toISOString());
+          this.db.exec('PRAGMA user_version=6');
         }
       });
       const integrity = this.db.prepare('PRAGMA quick_check').get().quick_check;
@@ -257,6 +264,7 @@ class Storage {
       for (const [field, column] of Object.entries(COLUMNS[type])) {
         item[field] = BOOLEAN_FIELDS.has(field) && record[column] !== null ? Boolean(record[column]) : record[column];
       }
+      if (type === 'todo' && record.category_detail != null) item.category = record.category_detail;
       if (type === 'semester') {
         item.holidays = this.db.prepare('SELECT start_date AS start, end_date AS end FROM holidays WHERE semester_id=? ORDER BY start_date,end_date').all(record.id).map(h => ({ ...h }));
       }
@@ -292,6 +300,12 @@ class Storage {
     const values = [item.id, ...(type === 'semester' ? [] : [item.semesterId]),
       ...Object.keys(COLUMNS[type]).map(field => BOOLEAN_FIELDS.has(field) && item[field] !== null ? Number(item[field]) : item[field]),
       item.version, ...(type === 'semester' ? [revision] : [])];
+    if (type === 'todo') {
+      const extended = !Object.hasOwn(original, item.category);
+      columns.push('category_detail');
+      values.push(extended ? item.category : null);
+      if (extended) values[columns.indexOf('category')] = 'homework';
+    }
     this.db.prepare(`INSERT INTO ${TABLES[type]} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})
       ON CONFLICT(id) DO UPDATE SET ${columns.slice(1).map(c => `${c}=excluded.${c}`).join(',')}`).run(...values);
     if (type === 'semester') {

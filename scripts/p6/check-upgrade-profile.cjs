@@ -71,7 +71,7 @@ async function main() {
     try { await backup(db, backupFile); }
     finally { db.close(); }
   } else {
-    openDatabase(database, 5).close();
+    openDatabase(database, 6).close();
     openDatabase(backupFile, 4).close();
   }
 }

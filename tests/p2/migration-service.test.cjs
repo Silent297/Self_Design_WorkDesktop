@@ -369,7 +369,7 @@ test('schema 2 upgrades atomically while retaining file and time records', t => 
   const semester = ok(f.app.trusted.semesters.create({ name: 'Schema 2' }));
   f.close();
   const db = new DatabaseSync(f.filename);
-  db.exec(`ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
+  db.exec(`ALTER TABLE todos DROP COLUMN category_detail; ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
     DROP TABLE proposal_sources; DROP TABLE approvals; ALTER TABLE executions DROP COLUMN approval_id;
     DROP TABLE migration_id_map; DROP TABLE migration_batches;
     DELETE FROM schema_migrations WHERE version>=3; PRAGMA user_version=2;`);
@@ -382,7 +382,7 @@ test('schema 2 upgrades atomically while retaining file and time records', t => 
   f.reopen();
   assert.equal(ok(f.app.trusted.read({ semesterId: semester.id })).semester.name, 'Schema 2');
   const checkDb = new DatabaseSync(f.filename);
-  assert.equal(checkDb.prepare('PRAGMA user_version').get().user_version, 5);
+  assert.equal(checkDb.prepare('PRAGMA user_version').get().user_version, 6);
   checkDb.close();
 });
 
