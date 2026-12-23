@@ -9,11 +9,12 @@
 3. 在 DSH 的插件页添加本地插件，选择本目录 `mcp/dsh-bundle`；当前 profile 的安装由 Agent 通过 `plugin_manager` 的 `install_bundle` 完成。
 4. 在任意 DSH 会话中调用 `mcp__workdesktop__` 开头的工具。如果工具返回连接提示，先确认上一步的工作台仍在运行。
 
-安装后提供四个工具：
+安装后提供五个工具：
 
 - `mcp__workdesktop__list_todos`：查询未完成待办，`includeDone` 可包含已完成项。
 - `mcp__workdesktop__list_schedule`：按日期范围查询当前学期课程与日程（含首尾，最多 31 天）。
 - `mcp__workdesktop__preview_schedule`：生成排程预览，返回五分钟内有效、仅能使用一次的 `planId`。
+- `mcp__workdesktop__preview_schedule_items`：精确预览指定时段，支持给有历史日程的普通待办批量追加多个时段。
 - `mcp__workdesktop__apply_schedule`：把预览提交给工作台；必须由用户在工作台原生弹窗中确认才会新增日程。
 
 ## 配置与限制
@@ -23,4 +24,4 @@
 - 插件由 DSH 自动启动 Node 进程；它不会启动工作台。工作台 MCP 开关关闭或工作台退出时，查询会返回连接失败提示。
 - 查询结果可能发送给外部模型。预览不会写数据；确认窗口由工作台展示，取消或过期都不会新增日程。工具没有后台定时或自动执行能力。
 - `toolCallTimeoutMs` 设为 120000，略长于 MCP 服务端自身的 110000 毫秒 HTTP 超时。若把启动或调用超时改短，需先确认工作台负载。
-- 此 bundle 不适用于未包含该 MCP 的已安装旧版或普通启动的工作台；请使用仓库开发版 `npm run start:mcp`。
+- 指定时段需要工作台 0.2.2 或更新版本，从「SelfDesign WorkDesktop MCP」启动，或在仓库运行 `npm run start:mcp`。升级后重启 MCP 客户端刷新工具列表。

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const server = new McpServer({ name: 'workdesktop', version: '1.0.0' });
+const server = new McpServer({ name: 'workdesktop', version: '1.1.0' });
 const dates = { from: z.iso.date(), to: z.iso.date() };
 
 async function invoke(name, input) {
@@ -35,6 +35,13 @@ tool('list_schedule', '当前学期课程和日程，含首尾日期，最多 31
 tool('preview_schedule', '预览自动排程，最多 31 天。默认每天 09:00–21:00，未估时按 30 分钟。返回五分钟有效的 planId。', {
   ...dates, start: z.string().optional(), end: z.string().optional(),
   defaultMinutes: z.number().int().min(1).max(720).optional(), todoIds: z.array(z.uuid()).min(1).max(20).optional(),
+});
+tool('preview_schedule_items', '按本机日期和 HH:MM 精确预览 1–20 个新增时段。仅限有截止日期的普通待办，允许已有日程及同一待办多段。任一冲突则整批拒绝。五分钟内用 apply_schedule 请求用户确认。', {
+  items: z.array(z.strictObject({
+    todoId: z.uuid(), date: z.iso.date(),
+    start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+    end: z.string().regex(/^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/),
+  })).min(1).max(20),
 });
 tool('apply_schedule', '向工作台提交预览方案，等待用户弹窗确认后新增日程。', { planId: z.uuid() });
 await server.connect(new StdioServerTransport());

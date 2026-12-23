@@ -1,10 +1,10 @@
 # 用外部 Agent 安排工作台日程
 
-Windows 0.2.1 安装版和开发版支持本机 stdio MCP。内置 Agent 可保持未配置。
+Windows 0.2.2 安装版和开发版支持本机 stdio MCP。内置 Agent 可保持未配置。
 
 ## 安装版
 
-关闭其他工作台实例，从开始菜单打开 **SelfDesign WorkDesktop MCP**。普通入口默认关闭 MCP。首次使用 0.2.1 前请备份工作台用户数据，旧版无法打开升级后的 v6 数据库。
+关闭其他工作台实例，从开始菜单打开 **SelfDesign WorkDesktop MCP**。普通入口默认关闭 MCP。从 0.2.0 或更早版本升级前请备份工作台用户数据，旧版无法打开升级后的 v6 数据库。
 
 安装包内置服务脚本和 SDK。外部客户端使用 Node.js 24，脚本位于安装目录的 `resources/mcp/server.mjs`。默认安装在 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktop`。在客户端配置里填写展开后的绝对路径。
 
@@ -48,7 +48,7 @@ tool_timeout_sec = 120
 
 仓库内的 `mcp/dsh-bundle` 是配置型 DSH 插件（`@selfdesign/dsh-workdesktop-mcp`），只向 DSH profile 插入官方 `@deepseek-ai/dsh-mcp-client` 条目，不复制 MCP 代码或数据。本机 DSH desktop profile 已安装并启用，服务名为 `workdesktop`。其他机器可在 DSH 插件页添加这个目录，或由 Agent 用 `plugin_manager` 的 `install_bundle` 安装该目录的绝对路径。bundle 内 Node、脚本和工作目录使用当前机器的绝对路径，项目或 Node.js 移动后需更新。
 
-启动方式不变：`npm run start:mcp` 并选择目标学期。DSH 中会出现 `mcp__workdesktop__list_todos`、`mcp__workdesktop__list_schedule`、`mcp__workdesktop__preview_schedule` 和 `mcp__workdesktop__apply_schedule`。工作台未开时调用会返回连接失败提示；查询结果可能发送给外部模型；预览仍是五分钟单次有效，写入仍由工作台原生弹窗确认。默认读取 `%APPDATA%\SelfDesignWorkDesktopP3\mcp-session.json`，自定义 `P3_USER_DATA` 时也要在 bundle 的 `env` 中设同一路径。详见 [DSH 插件说明](dsh-bundle/README.md)。
+启动方式不变：`npm run start:mcp` 并选择目标学期。DSH 中会出现 `mcp__workdesktop__list_todos`、`mcp__workdesktop__list_schedule`、`mcp__workdesktop__preview_schedule`、`mcp__workdesktop__preview_schedule_items` 和 `mcp__workdesktop__apply_schedule`。工作台未开时调用会返回连接失败提示；查询结果可能发送给外部模型；预览仍是五分钟单次有效，写入仍由工作台原生弹窗确认。默认读取 `%APPDATA%\SelfDesignWorkDesktopP3\mcp-session.json`，自定义 `P3_USER_DATA` 时也要在 bundle 的 `env` 中设同一路径。详见 [DSH 插件说明](dsh-bundle/README.md)。
 
 ## 试用
 
@@ -57,7 +57,23 @@ tool_timeout_sec = 120
 - `list_todos` 默认查询未完成待办，传 `includeDone: true` 可包含已完成项，不含归档。
 - `list_schedule` 查询课程和日程。日期参数 `from` 和 `to` 均为本机 YYYY-MM-DD，含首尾，最多 31 天。
 - `preview_schedule` 接受相同日期参数，可选 `todoIds`、`start`、`end` 和 `defaultMinutes`。默认 09:00 至 21:00，最早 07:00，缺少正数估时时按 30 分钟。先排置顶项，再按工作台优先级寻找截止日以内最早的连续空档，避开课程、日程、假期和过去时间。每批最多 20 项，跳过已完成、例行和有任何关联日程的任务。不会拆分、移动或删除已有安排。日期由调用方选择，请保持在目标学期内。
-- `apply_schedule` 只接受上一步的 `planId`，五分钟内有效，一次使用。工作台弹窗默认取消。确认时复核学期、版本和时间，整批新增。客户端超时后先核实日程再重试。不会后台定时运行。
+- `preview_schedule_items` 精确预览追加时段，支持已有历史排程和同一待办多段。参数见下方。
+- `apply_schedule` 只接受任一预览工具返回的 `planId`，五分钟内有效，一次使用。工作台弹窗默认取消。确认时复核学期、版本和时间，整批新增。客户端超时后先核实日程再重试。不会后台定时运行。
+
+## 指定时段（工作台 0.2.2、MCP 1.1.0 起）
+
+升级后重启工作台 MCP 入口与客户端，刷新工具列表。先用 `list_todos` 获取当前学期待办 ID，按本机时间调用 `preview_schedule_items`。以下为合成示例，替换 ID 和日期后使用。
+
+```json
+{
+  "items": [
+    {"todoId":"11111111-1111-4111-8111-111111111111","date":"2027-01-05","start":"14:00","end":"15:00"},
+    {"todoId":"11111111-1111-4111-8111-111111111111","date":"2027-01-05","start":"19:00","end":"20:00"}
+  ]
+}
+```
+
+每批 1–20 段，精确到分钟，限未归档、有截止日的普通待办。开始时间须晚于当前时间，结束最晚为当日 24:00，安排日期不能晚于截止日。允许首尾相接。节假日、课程冲突、已有日程冲突、批内重叠或任一无效输入都会拒绝整批。预览不会自动挪动或跳过。核对后用 `apply_schedule` 提交返回的 `planId`。拒绝、过期、切换学期或版本变化后请重新预览。只新增，不修改历史记录。
 
 ## 隔离测试
 

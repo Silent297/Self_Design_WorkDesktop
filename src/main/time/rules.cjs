@@ -149,22 +149,27 @@ function validateState(state) {
     }
   }
   for (let i = 0; i < state.schedules.length; i++) {
-    const s = state.schedules[i];
-    check(state.todos.some(t => t.id === s.todoId), 'Schedule todo must belong to the same semester');
-    if (holiday(s.date, semester)) fail('CONFLICT', 'Schedule falls on a holiday', { kind: 'holiday', date: s.date });
-    // An unset anchor cannot safely prove that a schedule is free of course conflicts.
-    if (state.courses.length && semester.firstWeekMonday === null) {
-      fail('VALIDATION_ERROR', 'Set firstWeekMonday before scheduling with courses');
+    validateSchedule(state, state.schedules[i], i + 1);
+  }
+}
+
+// Full validation checks each pair once. A new candidate checks all prior blocks.
+function validateSchedule(state, s, firstOther = 0) {
+  const { semester } = state;
+  check(state.todos.some(t => t.id === s.todoId), 'Schedule todo must belong to the same semester');
+  if (holiday(s.date, semester)) fail('CONFLICT', 'Schedule falls on a holiday', { kind: 'holiday', date: s.date });
+  // An unset anchor cannot safely prove that a schedule is free of course conflicts.
+  if (state.courses.length && semester.firstWeekMonday === null) {
+    fail('VALIDATION_ERROR', 'Set firstWeekMonday before scheduling with courses');
+  }
+  for (const c of state.courses) {
+    if (courseOccurs(c, s.date, semester) && overlap(timeRange(c), timeRange(s))) {
+      fail('CONFLICT', 'Schedule overlaps a course', { kind: 'course', courseId: c.id });
     }
-    for (const c of state.courses) {
-      if (courseOccurs(c, s.date, semester) && overlap(timeRange(c), timeRange(s))) {
-        fail('CONFLICT', 'Schedule overlaps a course', { kind: 'course', courseId: c.id });
-      }
-    }
-    for (const other of state.schedules.slice(i + 1)) {
-      if (s.date === other.date && overlap(timeRange(s), timeRange(other))) {
-        fail('CONFLICT', 'Schedules overlap', { kind: 'schedule', scheduleId: other.id });
-      }
+  }
+  for (const other of state.schedules.slice(firstOther)) {
+    if (s.date === other.date && overlap(timeRange(s), timeRange(other))) {
+      fail('CONFLICT', 'Schedules overlap', { kind: 'schedule', scheduleId: other.id });
     }
   }
 }
@@ -221,4 +226,4 @@ const hash = value => `sha256:${createHash('sha256').update(canonical(value)).di
 
 module.exports = { ServiceError, fail, check, object, text, integer, uuid, date, dayNumber,
   addDays, weekday, minute, clock, PERIODS, FIELDS, timeRange, weekNumber, courseOccurs, holiday,
-  normalize, validateState, freeSlots, score, pick, canonical, hash };
+  normalize, validateState, validateSchedule, freeSlots, score, pick, canonical, hash };

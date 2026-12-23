@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { check, object, uuid, integer, dayNumber, addDays, minute, clock, PERIODS,
-  courseOccurs, timeRange, freeSlots, pick } = require('./rules.cjs');
+  courseOccurs, timeRange, freeSlots, pick, date, validateSchedule } = require('./rules.cjs');
 const { localDate } = require('../../shared/calendar-clock.cjs');
 const { toTimePatch } = require('../../shared/time-entry.cjs');
 
@@ -64,6 +64,54 @@ function plan(state, todos, input, now) {
   return { items, skipped };
 }
 
+function scheduleFields(item) {
+  return { todoId: item.todoId, important: item.important, date: item.date,
+    ...toTimePatch({ startTime: item.start, endTime: item.end }, PERIODS) };
+}
+
+function exactPlan(state, todos, input, current) {
+  object(input, ['items']);
+  check(Array.isArray(input.items) && input.items.length >= 1 && input.items.length <= 20, '每次请指定 1 至 20 个时段');
+  const today = localDate(current);
+  const available = new Map(todos.map(t => [t.id, t]));
+  const draft = { ...state, schedules: [...state.schedules] };
+  const items = input.items.map((entry, index) => {
+    const label = '第 ' + (index + 1) + ' 项';
+    object(entry, ['todoId', 'date', 'start', 'end']);
+    const todo = available.get(uuid(entry.todoId));
+    check(todo, label + '：当前学期找不到此待办或已归档');
+    check(todo.todoType === 'normal' && todo.dueDate, label + '：仅支持有截止日期的普通待办');
+    const day = date(entry.date);
+    const start = minute(entry.start);
+    check(start < minute(entry.end), label + '：结束时间必须晚于开始时间');
+    check(day > today || (day === today && start > current.getHours()*60 + current.getMinutes()),
+      label + '：开始时间必须晚于当前时间');
+    check(day <= todo.dueDate, label + '：超出待办截止日期');
+    const item = { ...entry, title: todo.title, important: todo.important };
+    const candidate = { ...scheduleFields(item), id: randomUUID() };
+    try {
+      validateSchedule(draft, candidate);
+    } catch (error) {
+      const where = label + ' ' + day + ' ' + entry.start + '–' + entry.end;
+      const details = error.details || {};
+      if (details.kind === 'holiday') check(false, where + ' 是节假日');
+      if (details.kind === 'course') {
+        const course = state.courses.find(c => c.id === details.courseId);
+        check(false, where + ' 与课程「' + course.name + '」冲突');
+      }
+      if (details.kind === 'schedule') {
+        const other = draft.schedules.find(s => s.id === details.scheduleId);
+        const title = state.todos.find(t => t.id === other.todoId)?.title;
+        check(false, where + ' 与日程「' + title + '」' + timeRange(other).map(clock).join('–') + ' 冲突');
+      }
+      throw error;
+    }
+    draft.schedules.push(candidate);
+    return item;
+  });
+  return { items, skipped: [] };
+}
+
 function createExternalTime(getTime, confirm, now = () => new Date()) {
   const pending = new Map();
   let reviewing = false;
@@ -91,8 +139,7 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
         if (!await confirm(p.items)) return { applied: false };
         verify(p);
         const changes = p.items.map(i => ({ entityType: 'schedule', entityId: randomUUID(), op: 'create',
-          after: { todoId: i.todoId, important: i.important, date: i.date,
-            ...toTimePatch({ startTime: i.start, endTime: i.end }, PERIODS) } }));
+          after: scheduleFields(i) }));
         const result = unwrap(getTime().call('mutate', { semesterId: p.semesterId, changes,
           expectedRevision: p.revision, idempotencyKey: 'mcp-' + input.planId }));
         return { applied: true, count: changes.length, revision: result.revision };
@@ -112,9 +159,14 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
         .map(t => pick(t, ['id','title','todoType','dueDate','estimatedMinutes','important','pinned',
           'importance','effectiveDone','totalSchedules'])) };
     }
-    check(name === 'preview_schedule', '未知工具');
-    object(input, ['from','to','start','end','todoIds','defaultMinutes']);
-    const result = plan(state, all, input, now());
+    let result;
+    if (name === 'preview_schedule_items') {
+      result = exactPlan(state, all, input, now());
+    } else {
+      check(name === 'preview_schedule', '未知工具');
+      object(input, ['from','to','start','end','todoIds','defaultMinutes']);
+      result = plan(state, all, input, now());
+    }
     if (!result.items.length) return { ...context, ...result };
     const planId = randomUUID();
     if (pending.size >= 16) pending.delete(pending.keys().next().value);
