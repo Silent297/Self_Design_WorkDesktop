@@ -1,5 +1,7 @@
 # 学习工作台
 
+[外部 Agent 查询日程、待办和自动排程（MCP）](mcp/README.md) · Windows 开发版运行 "npm run start:mcp" 启用。普通启动默认关闭。
+
 学习工作台是 Windows x64 桌面应用，把课程日程、待办、Markdown 笔记和可选的模型对话放在同一窗口。
 
 **[在 GitHub Releases 下载 Windows x64 安装包](https://github.com/Silent297/Self_Design_WorkDesktop/releases)**
