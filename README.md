@@ -1,14 +1,14 @@
 # 学习工作台
 
-[外部 Agent 查询日程、待办和自动排程（MCP）](mcp/README.md) · Windows 开发版运行 "npm run start:mcp" 启用。普通启动默认关闭。
+[外部 Agent 查询日程、待办和自动排程（MCP）](mcp/README.md) · 0.2.1 安装版使用开始菜单「SelfDesign WorkDesktop MCP」，开发版运行 `npm run start:mcp`。普通入口默认关闭。
 
 学习工作台是 Windows x64 桌面应用，把课程日程、待办、Markdown 笔记和可选的模型对话放在同一窗口。
 
 **[在 GitHub Releases 下载 Windows x64 安装包](https://github.com/Silent297/Self_Design_WorkDesktop/releases)**
 
-## 开发版的分类与时间编辑
+## 0.2.1 的分类与时间编辑
 
-**首次使用开发版前请退出工作台并备份整个 `%APPDATA%\SelfDesignWorkDesktopP3`。** 开发版首次打开时间服务会把数据库升级至 v6，已发布的 v0.2.0 无法直接打开 v6。切回旧版前请另存新版数据并恢复升级前的备份。
+**首次使用 0.2.1 前请退出工作台并备份整个 `%APPDATA%\SelfDesignWorkDesktopP3`。** 0.2.1 首次打开时间服务会把数据库升级至 v6，已发布的 v0.2.0 无法直接打开 v6。切回旧版前请另存新版数据并恢复升级前的备份。
 
 - 新建或编辑待办时选择「分类 → ＋ 自定义分类」，输入名称并点击色块选色。也可直接调整预设颜色。颜色只作用于本条待办及其关联日程。当前学期仍有待办使用的自定义分类可在下拉框中复用。
 - 在「分钟时间」下，开始和结束时间均可直接输入，或分别滚动、拖动、点击时分滚轮。聚焦滚轮后可用上下键调整。结束时间允许 24:00。选「课表节次」可以切回节次编辑。

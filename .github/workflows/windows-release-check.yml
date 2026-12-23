@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: npm ci --prefix mcp --ignore-scripts
       - name: Build the release from the tested commit
         run: npm run package:windows -- --release
       - name: Verify clean install, v0.1.0 upgrade and uninstall

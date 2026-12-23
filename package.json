@@ -1,6 +1,6 @@
 {
   "name": "self-design-workdesktop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Windows 学习工作台，整合日程、待办、Markdown 笔记和可选 Agent",
   "author": "Self_Design_WorkDesktop",
@@ -40,8 +40,8 @@
     "verify:p3": "node scripts/p3/run-acceptance.cjs",
     "verify:launch": "node scripts/p3/verify-launch.cjs",
     "verify:foundation": "node scripts/p2/verify-foundation.mjs",
-    "package:dir": "npm run build:renderer && electron-builder --dir",
-    "package:windows": "npm run build:renderer && node scripts/p6/build-windows-release.cjs",
+    "package:dir": "npm run build:renderer -- --with-mcp && electron-builder --dir",
+    "package:windows": "npm run build:renderer -- --with-mcp && node scripts/p6/build-windows-release.cjs",
     "smoke:packaged": "node scripts/p2/run-packaged-smoke.mjs"
   },
   "devDependencies": {
@@ -71,10 +71,12 @@
       "src/shared/**/*",
       "src/preload/**/*",
       "dist/**/*",
+      "!dist/mcp/**/*",
       "!dist/THIRD_PARTY_NOTICES.txt",
       "package.json"
     ],
     "extraResources": [
+      { "from": "dist/mcp", "to": "mcp" },
       {
         "from": "dist/THIRD_PARTY_NOTICES.txt",
         "to": "THIRD_PARTY_NOTICES.txt"
@@ -88,6 +90,7 @@
       "signExecutable": false
     },
     "nsis": {
+      "include": "scripts/p6/mcp.nsh",
       "guid": "3dd5a38e-3cb0-5987-92d8-bdf1f69805bf",
       "oneClick": false,
       "perMachine": false,

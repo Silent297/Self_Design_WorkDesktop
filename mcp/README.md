@@ -1,8 +1,16 @@
 # 用外部 Agent 安排工作台日程
 
-Windows 开发版支持本机 stdio MCP。普通启动和已安装的旧版不会开启此功能。内置 Agent 可保持未配置。
+Windows 0.2.1 安装版和开发版支持本机 stdio MCP。内置 Agent 可保持未配置。
 
-## 连接
+## 安装版
+
+关闭其他工作台实例，从开始菜单打开 **SelfDesign WorkDesktop MCP**。普通入口默认关闭 MCP。首次使用 0.2.1 前请备份工作台用户数据，旧版无法打开升级后的 v6 数据库。
+
+安装包内置服务脚本和 SDK。外部客户端使用 Node.js 24，脚本位于安装目录的 `resources/mcp/server.mjs`。默认安装在 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktop`。在客户端配置里填写展开后的绝对路径。
+
+已有 DSH 插件可继续使用原配置，无需重复安装。若需脱离源码目录，请在 DSH 里先停用原有 workdesktop 客户端，再添加安装目录下的 `resources/mcp/dsh-bundle`，确保 DSH 能通过 PATH 找到 node。不要同时启用两份同名配置。
+
+## 源码版连接
 
 在项目根目录使用 Node.js 24。首次从源码安装时运行以下命令。已有依赖和 Electron 运行时可跳过安装。
 

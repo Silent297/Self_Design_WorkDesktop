@@ -9,7 +9,7 @@ async function main() {
   if (!process.env.npm_execpath) throw Error('请使用 npm run package:windows 构建。');
   const root = path.resolve(__dirname, '../..');
   const commit = childProcess.execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const packagingPaths = ['package.json', 'package-lock.json', 'src', 'scripts/p2/build-renderer.mjs', 'scripts/p2/runtime-packages.cjs', 'scripts/p6/build-windows-release.cjs'];
+  const packagingPaths = ['package.json', 'package-lock.json', 'src', 'mcp', 'scripts/p6/mcp.nsh', 'scripts/p2/build-renderer.mjs', 'scripts/p2/runtime-packages.cjs', 'scripts/p6/build-windows-release.cjs'];
   const pendingChanges = childProcess.execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', ...packagingPaths],
     { cwd: root, encoding: 'utf8' }).trim();
   if (process.argv.includes('--release') && pendingChanges) throw Error('发布构建需要先提交全部打包输入。');

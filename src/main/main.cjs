@@ -101,7 +101,7 @@ function createWindow() {
       }
       return time;
   }
-  if (!isSmoke && process.env.WORKDESKTOP_MCP === '1') {
+  if (!isSmoke && (process.env.WORKDESKTOP_MCP === '1' || process.argv.includes('--workdesktop-mcp'))) {
     const bridge = require('./mcp-bridge.cjs').startBridge(app.getPath('userData'), getTime, async items => {
       const detail = items.map(i => {
         const title = i.title.replace(/[\x00-\x1f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ');

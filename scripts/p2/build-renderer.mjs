@@ -29,9 +29,24 @@ const result = await build({
   metafile: true,
 });
 
+const inputs = Object.keys(result.metafile.inputs);
+if (process.argv.includes('--with-mcp')) {
+  const destination = path.join(dist, 'mcp');
+  const mcp = await build({
+    absWorkingDir: root, entryPoints: ['mcp/server.mjs'], platform: 'node', format: 'esm',
+    target: 'node24', bundle: true, metafile: true, outfile: path.join(destination, 'server.mjs'),
+    banner: { js: "import {createRequire} from 'node:module'; const require = createRequire(import.meta.url);" },
+  });
+  inputs.push(...Object.keys(mcp.metafile.inputs));
+  const bundle = path.join(destination, 'dsh-bundle');
+  for (const file of ['package.json', 'locale', 'icon.svg']) {
+    fs.cpSync(path.join(root, 'mcp/dsh-bundle', file), path.join(bundle, file), { recursive: true });
+  }
+  fs.writeFileSync(path.join(bundle, 'README.md'), '安装 Node.js 24 后，在 DSH 中添加此目录。使用开始菜单的 SelfDesign WorkDesktop MCP 启动工作台。已有 workdesktop 客户端时无需重复添加。');
+}
 const bundledPackages = new Set();
 for (const relative of runtimePackagePaths(root)) bundledPackages.add(path.join(root, relative));
-for (const input of Object.keys(result.metafile.inputs)) {
+for (const input of inputs) {
   const parts = input.split(/[\\/]/);
   const index = parts.lastIndexOf('node_modules');
   if (index < 0) continue;

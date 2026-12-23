@@ -15,10 +15,11 @@ async function verify() {
   monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
   assert.ok(time.call('semesters.create', { name: 'Synthetic', firstWeekMonday: localDate(monday) }).ok);
   time.close();
-  const runtime = prepare();
+  const packaged = process.env.WORKDESKTOP_TEST_EXE;
+  const runtime = packaged ? { executablePath: packaged } : prepare();
   const env = { ...process.env, P3_USER_DATA: profile, WORKDESKTOP_MCP: '0' };
   delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({ executablePath: runtime.executablePath, args: [runtime.application], env });
+  const app = await _electron.launch({ executablePath: runtime.executablePath, args: packaged ? [] : [runtime.application], env });
   try {
     const page = await app.firstWindow();
     page.setDefaultTimeout(5000);
@@ -31,6 +32,7 @@ async function verify() {
       await form.waitFor({ state: 'hidden' });
     }
     await page.locator('#home [data-action="preset"][data-id="agent"]').click();
+    assert.equal(fs.existsSync(path.join(profile, 'mcp-session.json')), false);
     await action('todo-new');
     await field('名称').fill('Synthetic task');
     await field('分类').selectOption('new');
