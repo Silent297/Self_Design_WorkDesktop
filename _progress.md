@@ -1,5 +1,10 @@
 # Self_Design_WorkDesktop 方案讨论进度
 
+## 2026-12-23 工作台 MCP 接入 DSH（T0352）
+
+- [x] 2026-12-23 by dsh:lead：新增配置型 DSH 插件 `mcp/dsh-bundle`，通过官方 MCP 客户端连接仓库 `mcp/server.mjs`，提供 `mcp__workdesktop__` 查询待办、查询日程、排程预览和确认提交四个工具，含中英说明与图标；Node、脚本与工作目录使用当前机器绝对路径，移动后需更新。已安装到本机 desktop profile，bundle 已启用、客户端插件 active，四个工具已注册。
+- [x] 2026-12-23 by dsh:lead：`node --test mcp/*.test.mjs` 2/2 通过。未启动工作台且没有 `mcp-session.json` 时，通过 DSH 调用 `list_todos` 返回连接失败提示；未读取真实数据，未实测工作台运行时的查询、预览或原生确认写入。[DSH 插件说明](mcp/dsh-bundle/README.md)
+
 ## 2026-12-23 待办分类和时间滚轮（T0351）
 
 - [x] 2026-12-23 by codex：增加预设和自定义分类校验，数据库 v6 使用可空扩展列保留原有分类和关联。

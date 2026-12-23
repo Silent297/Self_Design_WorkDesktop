@@ -1,0 +1,13 @@
+- insert:
+    - id: workdesktop-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: workdesktop
+        transport: stdio
+        command: 'D:/Node/node.exe'
+        args:
+          - 'C:/Users/35150/Desktop/Agentic Coding/Self_Design_WorkDesktop/mcp/server.mjs'
+        cwd: 'C:/Users/35150/Desktop/Agentic Coding/Self_Design_WorkDesktop'
+        startupTimeoutMs: 20000
+        toolCallTimeoutMs: 120000
+        failOnStartupError: true

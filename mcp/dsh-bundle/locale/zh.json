@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "工作台 MCP 接入",
+    "description": "把 Self_Design_WorkDesktop 的本机 stdio MCP 服务接入 DSH，提供查询待办、查看日程，以及预览和申请由工作台确认的排程工具。使用前先在项目运行 npm run start:mcp 启动工作台；未启动时调用工具会返回连接提示。查询读取当前 Windows 用户工作台的当前学期，结果可能发送给外部模型。排程预览五分钟后失效，只有你在工作台弹窗中确认后才会新增日程。bundle 使用当前机器的绝对路径，项目或 Node.js 位置变化后需更新。"
+  }
+}

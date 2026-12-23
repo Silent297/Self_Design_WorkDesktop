@@ -36,6 +36,12 @@ tool_timeout_sec = 120
 
 只配置可信客户端。启用期间，能读取当前 Windows 用户工作台目录中 `mcp-session.json` 的本机进程可以查询当前学期，也可以请求写入。查询结果可能发送给外部模型。工作台只监听 127.0.0.1 随机端口，每次启动生成新凭据。请勿分享会话文件。关闭窗口即断开，普通启动保持关闭。自定义数据目录时，两端须设置同一个绝对路径 `P3_USER_DATA`。
 
+### DSH
+
+仓库内的 `mcp/dsh-bundle` 是配置型 DSH 插件（`@selfdesign/dsh-workdesktop-mcp`），只向 DSH profile 插入官方 `@deepseek-ai/dsh-mcp-client` 条目，不复制 MCP 代码或数据。本机 DSH desktop profile 已安装并启用，服务名为 `workdesktop`。其他机器可在 DSH 插件页添加这个目录，或由 Agent 用 `plugin_manager` 的 `install_bundle` 安装该目录的绝对路径。bundle 内 Node、脚本和工作目录使用当前机器的绝对路径，项目或 Node.js 移动后需更新。
+
+启动方式不变：`npm run start:mcp` 并选择目标学期。DSH 中会出现 `mcp__workdesktop__list_todos`、`mcp__workdesktop__list_schedule`、`mcp__workdesktop__preview_schedule` 和 `mcp__workdesktop__apply_schedule`。工作台未开时调用会返回连接失败提示；查询结果可能发送给外部模型；预览仍是五分钟单次有效，写入仍由工作台原生弹窗确认。默认读取 `%APPDATA%\SelfDesignWorkDesktopP3\mcp-session.json`，自定义 `P3_USER_DATA` 时也要在 bundle 的 `env` 中设同一路径。详见 [DSH 插件说明](dsh-bundle/README.md)。
+
 ## 试用
 
 > 查看这周的课程和待办，把未安排的作业排到明后天 14:00 到 18:00，预估时间缺失时按 45 分钟。先告诉我哪些排不下，然后请求工作台确认。

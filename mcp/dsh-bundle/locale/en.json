@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WorkDesktop MCP connection",
+    "description": "Connects the Self_Design_WorkDesktop local stdio MCP server to DSH, adding tools to list todos, inspect schedules, and preview or request workbench-confirmed schedule changes. Start the workbench from the project with npm run start:mcp first; without it, tool calls return a connection hint. Queries read the current semester of the current Windows user and results may go to the external model. A preview expires after five minutes; applying one adds schedules only after you confirm in the workbench. The bundle contains local absolute paths; update them if the project or Node.js moves."
+  }
+}
