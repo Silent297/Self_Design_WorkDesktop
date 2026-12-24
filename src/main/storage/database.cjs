@@ -19,11 +19,12 @@ const COLUMNS = Object.freeze({
     endPeriod: 'end_period', startTime: 'start_time', endTime: 'end_time', startWeek: 'start_week', endWeek: 'end_week' },
   todo: { title: 'title', category: 'category', todoType: 'todo_type', dueDate: 'due_date',
     done: 'done', important: 'important', importance: 'importance', pinned: 'pinned', order: 'order_index',
-    estimatedMinutes: 'estimated_minutes', splittable: 'splittable' },
+    estimatedMinutes: 'estimated_minutes', splittable: 'splittable', progressPercent: 'progress_percent' },
   schedule: { todoId: 'todo_id', date: 'date', startPeriod: 'start_period', endPeriod: 'end_period',
-    startTime: 'start_time', endTime: 'end_time', done: 'done', important: 'important', failed: 'failed' },
+    startTime: 'start_time', endTime: 'end_time', done: 'done', important: 'important', failed: 'failed',
+    actualSeconds: 'actual_seconds', timerStartedAt: 'timer_started_at', locked: 'locked', retryOf: 'retry_of' },
 });
-const BOOLEAN_FIELDS = new Set(['done', 'important', 'pinned', 'failed', 'splittable']);
+const BOOLEAN_FIELDS = new Set(['done', 'important', 'pinned', 'failed', 'splittable', 'locked']);
 const SCHEMA = `
 CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
 CREATE TABLE app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -196,7 +197,7 @@ class Storage {
         }
         const versions = this.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all();
         const version = this.db.prepare('PRAGMA user_version').get().user_version;
-        check([1, 2, 3, 4, 5, 6].includes(version) && versions.length === version
+        check([1, 2, 3, 4, 5, 6, 7].includes(version) && versions.length === version
           && versions.every((row, index) => row.version === index + 1), 'Unsupported database schema');
         if (version === 1) {
           this.db.exec(FILE_SCHEMA);
@@ -225,6 +226,17 @@ class Storage {
           this.db.exec('ALTER TABLE todos ADD COLUMN category_detail TEXT;');
           this.db.prepare('INSERT INTO schema_migrations VALUES(6,?)').run(new Date().toISOString());
           this.db.exec('PRAGMA user_version=6');
+        }
+        if (version <= 6) {
+          this.db.exec(`
+            ALTER TABLE todos ADD COLUMN progress_percent INTEGER CHECK(progress_percent BETWEEN 0 AND 100);
+            ALTER TABLE schedules ADD COLUMN actual_seconds INTEGER NOT NULL DEFAULT 0 CHECK(actual_seconds>=0);
+            ALTER TABLE schedules ADD COLUMN timer_started_at INTEGER;
+            ALTER TABLE schedules ADD COLUMN locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0,1));
+            ALTER TABLE schedules ADD COLUMN retry_of TEXT;
+            PRAGMA user_version=7;
+          `);
+          this.db.prepare('INSERT INTO schema_migrations VALUES(7,?)').run(new Date().toISOString());
         }
       });
       const integrity = this.db.prepare('PRAGMA quick_check').get().quick_check;
@@ -288,6 +300,8 @@ class Storage {
     return this.db.prepare("SELECT value FROM app_settings WHERE key='active_semester_id'").get()?.value ?? null;
   }
   setActive(id) {
+    check(!this.db.prepare('SELECT 1 FROM schedules WHERE semester_id<>? AND timer_started_at IS NOT NULL LIMIT 1').get(id),
+      '请先暂停计时再切换学期');
     this.db.prepare("INSERT INTO app_settings VALUES('active_semester_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(id);
   }
   semesters() {

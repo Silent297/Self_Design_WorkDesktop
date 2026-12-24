@@ -26,6 +26,19 @@ function errorResult(error) {
     details: known ? error.details : {}, retryable: busy,
   } };
 }
+// v6 history has no execution-tracking fields. Supply the same defaults as
+// the v7 migration when comparing or restoring a recorded before/after image.
+function executionDiffs(row) {
+  const hydrate = (type, value) => {
+    if (!value) return value;
+    if (type === 'todo') return { progressPercent:null, ...value };
+    if (type === 'schedule') return { actualSeconds:0, timerStartedAt:null, locked:false, retryOf:null, ...value };
+    return value;
+  };
+  return JSON.parse(row.changes_json).map(d => ({
+    ...d, before:hydrate(d.type,d.before), after:hydrate(d.type,d.after),
+  }));
+}
 function durationInfo(type, item) {
   if (!item) return null;
   if (type === 'todo') {
@@ -268,7 +281,7 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
     check(!store.clock(id), 'Entity IDs cannot be reused');
     return id;
   }
-  function actions(before, changes, allowEmpty = false) {
+  function actions(before, changes, allowEmpty = false, timerCommand = false) {
     check(Array.isArray(changes) && (allowEmpty || changes.length > 0) && changes.length <= 500, 'Expected 1-500 changes');
     const state = clone(before);
     const prepared = [];
@@ -301,13 +314,26 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
         expected(list[index].version, input.baseVersion);
         if (op === 'delete') {
           check(input.after === undefined, 'Deletes cannot carry after');
+          check(!list[index].timerStartedAt && !(type === 'todo' &&
+            state.schedules.some(s => s.todoId === id && s.timerStartedAt)), '请先暂停计时再删除');
           list.splice(index, 1);
+          if (type === 'schedule') {
+            for (const s of state.schedules) if (s.retryOf === id) s.retryOf = null;
+          }
           if (type === 'todo') state.schedules = state.schedules.filter(s => s.todoId !== id);
         } else {
           check(Object.keys(input.after ?? {}).length > 0, 'Update patch cannot be empty');
           item = normalize(type, input.after, list[index]);
+          if (type === 'schedule' && !timerCommand && list[index].timerStartedAt) {
+            check(item.timerStartedAt === list[index].timerStartedAt && item.todoId === list[index].todoId &&
+              item.actualSeconds === list[index].actualSeconds && item.date === list[index].date &&
+              canonical(timeRange(item)) === canonical(timeRange(list[index])), '请先暂停计时再调整日程');
+          }
           list[index] = item;
         }
+      }
+      if (type === 'schedule' && !timerCommand && item?.timerStartedAt) {
+        check(before.schedules.some(s => s.id === id && s.timerStartedAt === item.timerStartedAt), '请使用计时操作开始计时');
       }
       prepared.push({ entityType: type, entityId: id, op,
         ...(op === 'create' ? {} : { baseVersion: input.baseVersion }),
@@ -478,7 +504,7 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
     }
     const before = load(execution.semester_id);
     const next = clone(before);
-    for (const diff of JSON.parse(execution.changes_json)) {
+    for (const diff of executionDiffs(execution)) {
       const current = entityList(before, diff.type).find(e => e.id === diff.id) ?? null;
       if (canonical(current) !== canonical(diff.after) || store.clock(diff.id)?.version !== diff.afterClock) {
         fail('CONFLICT', 'Changed entities cannot be overwritten during compensation');
@@ -730,6 +756,7 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
         const before = load(input.semesterId);
         expected(before.semester.version, input.expectedVersion);
         if (input.expectedRevision !== undefined) expected(before.revision, input.expectedRevision);
+        check(!before.schedules.some(s=>s.timerStartedAt), '请先暂停计时再删除学期');
         check(store.semesters().length > 1, 'At least one semester must remain');
         store.persist(before, null);
         if (store.active() === input.semesterId) store.setActive(store.semesters()[0].semester.id);
@@ -747,6 +774,28 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
       return load(input.semesterId, true);
     }),
     mutate: exposed(manual),
+    timer: exposed(input => {
+      object(input, ['semesterId', 'scheduleId', 'action', 'expectedRevision', 'idempotencyKey']);
+      check(['start','pause','finish'].includes(input.action), '未知计时操作');
+      const requestHash = hash({ kind: 'timer', ...input });
+      const receipt = existingExecution(input.idempotencyKey, requestHash);
+      if (receipt) return receipt;
+      const before = load(input.semesterId);
+      expected(before.revision, input.expectedRevision);
+      check(store.active() === input.semesterId, '学期已切换');
+      const s = before.schedules.find(row => row.id === input.scheduleId);
+      check(s && !s.done && !s.failed, '仅未结束的日程可以计时');
+      const now = Date.now();
+      const starting = input.action === 'start';
+      check(starting ? !s.timerStartedAt : !!s.timerStartedAt, '计时状态已改变');
+      const after = starting ? { timerStartedAt: now } : {
+        actualSeconds: s.actualSeconds + Math.max(0, Math.floor((now - s.timerStartedAt) / 1000)),
+        timerStartedAt: null, done: input.action === 'finish',
+      };
+      const next = actions(before, [{ entityType: 'schedule', entityId: s.id,
+        baseVersion: s.version, op: 'update', after }], false, true).state;
+      return commitBatch({ before, next, key: input.idempotencyKey, requestHash, actor: 'user' });
+    }),
     reorderTodos: exposed(input => {
       object(input, ['semesterId', 'todoType', 'orderedIds', 'expectedRevision', 'idempotencyKey']);
       check(input.todoType === 'routine', 'Only routine todos have manual ordering');
@@ -979,7 +1028,7 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
           }
         }
       }
-      for (const diff of JSON.parse(row.changes_json)) {
+      for (const diff of executionDiffs(row)) {
         const current = entityList(before, diff.type).find(item => item.id === diff.id) ?? null;
         const currentVersion = store.clock(diff.id)?.version ?? null;
         const matches = canonical(current) === canonical(diff.after) && currentVersion === diff.afterClock;
@@ -1041,7 +1090,7 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
       if (!execution) fail('NOT_FOUND', 'Execution not found');
       if (execution.status === 'undone') return JSON.parse(execution.undo_result_json);
       if (execution.status !== 'applied') fail('CONFLICT', 'Only applied executions can be undone');
-      const diffs = JSON.parse(execution.changes_json);
+      const diffs = executionDiffs(execution);
       function conflict(message) {
         if (execution.proposal_id) store.db.prepare("UPDATE proposals SET status='undo_conflict',version=version+1 WHERE id=?").run(execution.proposal_id);
         store.audit('user', 'undo_conflict', 'execution', execution.id);

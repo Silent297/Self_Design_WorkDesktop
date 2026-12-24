@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const server = new McpServer({ name: 'workdesktop', version: '1.1.0' });
+const server = new McpServer({ name: 'workdesktop', version: '1.2.0' });
 const dates = { from: z.iso.date(), to: z.iso.date() };
 
 async function invoke(name, input) {
@@ -43,5 +43,10 @@ tool('preview_schedule_items', '按本机日期和 HH:MM 精确预览 1–20 个
     end: z.string().regex(/^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/),
   })).min(1).max(20),
 });
-tool('apply_schedule', '向工作台提交预览方案，等待用户弹窗确认后新增日程。', { planId: z.uuid() });
+tool('preview_reschedule', '用 list_schedule 返回的 scheduleId 重排 1–20 段。移动未来未执行日程，错过或失败则保留记录并补排剩余时长。blocked 为临时占用，from/to 和每日 start/end 为目标窗口。需 apply_schedule 确认。', {
+  ...dates, scheduleIds: z.array(z.uuid()).min(1).max(20),
+  start: z.string().optional(), end: z.string().optional(),
+  blocked: z.array(z.strictObject({ date: z.iso.date(), start:z.string(), end:z.string() })).max(20).optional(),
+});
+tool('apply_schedule', '向工作台提交预览方案，等待用户弹窗确认后新增或重排日程。', { planId: z.uuid() });
 await server.connect(new StdioServerTransport());

@@ -10,6 +10,28 @@ Windows 0.2.2 安装版和开发版支持本机 stdio MCP。内置 Agent 可保�
 
 已有 DSH 插件可继续使用原配置，无需重复安装。若需脱离源码目录，请在 DSH 里先停用原有 workdesktop 客户端，再添加安装目录下的 `resources/mcp/dsh-bundle`，确保 DSH 能通过 PATH 找到 node。不要同时启用两份同名配置。
 
+## 动态重排（开发版）
+
+工作台 0.3.0-preview.1 与 MCP 1.2.0 配套使用。0.2.2 的主程序不支持重排，单独更换 MCP 脚本无法启用该功能。升级前备份用户目录，或用独立的 `P3_USER_DATA` 测试。工作台和 MCP 客户端都需重启。
+
+1. 用 `list_todos` 查看任务进度 `progressPercent`（空值表示旧联动模式）、实际投入秒数 `actualSeconds`、剩余、已排和未排分钟数 `remainingMinutes`、`plannedMinutes`、`unplannedMinutes`。
+2. 用 `list_schedule` 找到原日程的 `scheduleId`，检查 `locked`、`running`、`actualSeconds` 和补排来源 `retryOf`。选用日程 ID，别把待办 ID 当作日程 ID。课程不能移动。
+3. 调用 `preview_reschedule`，替换示例中的日期和 ID。可选 `blocked` 仅在此次计算中占用时间，最多 20 段。下例把两条日程重新排到三天内，避开第一天下午的会议。
+
+```json
+{
+  "scheduleIds": ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"],
+  "from": "2027-01-05", "to": "2027-01-07",
+  "start": "09:00", "end": "21:00",
+  "blocked": [{"date":"2027-01-05","start":"14:00","end":"17:00"}]
+}
+```
+
+4. 对照 `items[].original` 与新时段。未来日程按 `move` 原地改期。失败或错过的按 `retry` 保留原记录并新建剩余部分，向上取整到分钟，同一来源不能重复补排。锁定、已完成、计时中或未结束且已有投入的日程不能移动。
+5. 用户确认方案后调用 `apply_schedule`，只传 `planId`。工作台弹窗会显示动作及原、新时段，确认后一次写入。取消、过期或版本变化后请重新预览。
+
+目标跨度最多 31 天，每日默认 09:00–21:00，最早 07:00。已设置首周周一时限制在学期内，按截止日、优先级和时长依次寻找最早连续空档，避开课程、已有日程（含移动前位置）、节假日及临时占用。任意一条无法落位则拒绝整批，不产生可执行方案。
+
 ## 源码版连接
 
 在项目根目录使用 Node.js 24。首次从源码安装时运行以下命令。已有依赖和 Electron 运行时可跳过安装。
@@ -48,7 +70,7 @@ tool_timeout_sec = 120
 
 仓库内的 `mcp/dsh-bundle` 是配置型 DSH 插件（`@selfdesign/dsh-workdesktop-mcp`），只向 DSH profile 插入官方 `@deepseek-ai/dsh-mcp-client` 条目，不复制 MCP 代码或数据。本机 DSH desktop profile 已安装并启用，服务名为 `workdesktop`。其他机器可在 DSH 插件页添加这个目录，或由 Agent 用 `plugin_manager` 的 `install_bundle` 安装该目录的绝对路径。bundle 内 Node、脚本和工作目录使用当前机器的绝对路径，项目或 Node.js 移动后需更新。
 
-启动方式不变：`npm run start:mcp` 并选择目标学期。DSH 中会出现 `mcp__workdesktop__list_todos`、`mcp__workdesktop__list_schedule`、`mcp__workdesktop__preview_schedule`、`mcp__workdesktop__preview_schedule_items` 和 `mcp__workdesktop__apply_schedule`。工作台未开时调用会返回连接失败提示；查询结果可能发送给外部模型；预览仍是五分钟单次有效，写入仍由工作台原生弹窗确认。默认读取 `%APPDATA%\SelfDesignWorkDesktopP3\mcp-session.json`，自定义 `P3_USER_DATA` 时也要在 bundle 的 `env` 中设同一路径。详见 [DSH 插件说明](dsh-bundle/README.md)。
+启动方式不变：`npm run start:mcp` 并选择目标学期。DSH 中会出现 `mcp__workdesktop__list_todos`、`mcp__workdesktop__list_schedule`、`mcp__workdesktop__preview_schedule`、`mcp__workdesktop__preview_schedule_items`、`mcp__workdesktop__preview_reschedule` 和 `mcp__workdesktop__apply_schedule`。工作台未开时调用会返回连接失败提示；查询结果可能发送给外部模型；预览仍是五分钟单次有效，写入仍由工作台原生弹窗确认。默认读取 `%APPDATA%\SelfDesignWorkDesktopP3\mcp-session.json`，自定义 `P3_USER_DATA` 时也要在 bundle 的 `env` 中设同一路径。详见 [DSH 插件说明](dsh-bundle/README.md)。
 
 ## 试用
 

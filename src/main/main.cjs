@@ -105,11 +105,13 @@ function createWindow() {
     const bridge = require('./mcp-bridge.cjs').startBridge(app.getPath('userData'), getTime, async items => {
       const detail = items.map(i => {
         const title = i.title.replace(/[\x00-\x1f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ');
-        return `${i.date}  ${i.start}–${i.end}  ${title}`;
+        const before = i.original ? (i.action === 'move' ? '移动 ' : '补排并保留原记录 ') +
+          i.original.date + ' ' + i.original.start + '–' + i.original.end + ' → ' : '';
+        return `${before}${i.date}  ${i.start}–${i.end}  ${title}`;
       }).join('\n');
       const answer = await dialog.showMessageBox(win, {
-        type: 'question', title: '外部 Agent 排程', message: `允许新增以下 ${items.length} 项日程？`,
-        detail, buttons: ['取消', '写入日程'], cancelId: 0, defaultId: 0,
+        type: 'question', title: '外部 Agent 排程', message: items[0].original ? `允许重排以下 ${items.length} 项日程？` : `允许新增以下 ${items.length} 项日程？`,
+        detail, buttons: ['取消', items[0].original ? '确认重排' : '写入日程'], cancelId: 0, defaultId: 0,
       });
       return answer.response === 1;
     });

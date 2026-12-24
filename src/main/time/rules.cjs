@@ -58,8 +58,8 @@ const PERIODS = Object.freeze([
 const FIELDS = Object.freeze({
   semester: ['name', 'firstWeekMonday', 'totalWeeks', 'holidays'],
   course: ['name', 'category', 'day', 'startPeriod', 'endPeriod', 'startTime', 'endTime', 'startWeek', 'endWeek', 'doneDates'],
-  todo: ['title', 'category', 'todoType', 'dueDate', 'done', 'important', 'importance', 'pinned', 'order', 'estimatedMinutes', 'splittable'],
-  schedule: ['todoId', 'date', 'startPeriod', 'endPeriod', 'startTime', 'endTime', 'done', 'important', 'failed'],
+  todo: ['title', 'category', 'todoType', 'dueDate', 'done', 'important', 'importance', 'pinned', 'order', 'estimatedMinutes', 'splittable', 'progressPercent'],
+  schedule: ['todoId', 'date', 'startPeriod', 'endPeriod', 'startTime', 'endTime', 'done', 'important', 'failed', 'actualSeconds', 'timerStartedAt', 'locked', 'retryOf'],
 });
 function timeRange(item) {
   integer(item.startPeriod, 1, 13, 'startPeriod');
@@ -87,8 +87,9 @@ function normalize(type, input, old = null) {
     semester: { name: '', firstWeekMonday: null, totalWeeks: 18, holidays: [] },
     course: { category: 'major', startTime: null, endTime: null, doneDates: [] },
     todo: { category: 'homework', todoType: 'normal', dueDate: null, done: false, important: false,
-      importance: 3, pinned: false, order: 0, estimatedMinutes: null, splittable: null },
-    schedule: { startTime: null, endTime: null, done: false, important: false, failed: false },
+      importance: 3, pinned: false, order: 0, estimatedMinutes: null, splittable: null, progressPercent: null },
+    schedule: { startTime: null, endTime: null, done: false, important: false, failed: false,
+      actualSeconds: 0, timerStartedAt: null, locked: false, retryOf: null },
   };
   const item = { ...(old || defaults[type]), ...input };
   if (type === 'semester') {
@@ -113,6 +114,13 @@ function normalize(type, input, old = null) {
     for (const key of ['done', 'important', 'pinned']) bool(item[key], key);
     if (item.estimatedMinutes !== null) integer(item.estimatedMinutes, 0, Number.MAX_SAFE_INTEGER, 'estimatedMinutes');
     if (item.splittable !== null) bool(item.splittable, 'splittable');
+    if (item.progressPercent != null) {
+      integer(item.progressPercent, 0, 100, 'progressPercent');
+      check(item.todoType !== 'routine', '日常项目按次完成，不支持整体进度');
+      if (Object.hasOwn(input, 'progressPercent')) item.done = item.progressPercent === 100;
+      else if (input.done === true) item.progressPercent = 100;
+      else if (input.done === false && item.progressPercent === 100) item.progressPercent = 0;
+    }
   } else {
     timeRange(item);
     if (type === 'course') {
@@ -125,11 +133,16 @@ function normalize(type, input, old = null) {
       item.doneDates = [...new Set(item.doneDates.map(date))].sort();
     } else {
       uuid(item.todoId);
+      integer(item.actualSeconds, 0, Number.MAX_SAFE_INTEGER, 'actualSeconds');
+      if (item.timerStartedAt !== null) integer(item.timerStartedAt, 1, Number.MAX_SAFE_INTEGER, 'timerStartedAt');
+      if (item.retryOf !== null) uuid(item.retryOf);
+      bool(item.locked, 'locked');
       date(item.date);
       for (const key of ['done', 'important', 'failed']) bool(item[key], key);
       // Match the old single-update rule consistently for single and batch operations.
       if (input.failed === true) item.done = false;
       else if (input.done === true) item.failed = false;
+      check(!item.timerStartedAt || !(item.done || item.failed), '请先暂停计时再修改日程状态');
     }
   }
   return item;
@@ -147,6 +160,14 @@ function validateState(state) {
         fail('CONFLICT', 'Courses overlap', { kind: 'course', courseId: b.id });
       }
     }
+  }
+  check(state.schedules.filter(s => s.timerStartedAt).length <= 1, '请先暂停当前计时');
+  const retried = new Set();
+  for (const s of state.schedules) {
+    if (!s.retryOf) continue;
+    check(!retried.has(s.retryOf) && s.retryOf !== s.id &&
+      state.schedules.some(source => source.id === s.retryOf && source.todoId === s.todoId), '补排来源无效或已补排');
+    retried.add(s.retryOf);
   }
   for (let i = 0; i < state.schedules.length; i++) {
     validateSchedule(state, state.schedules[i], i + 1);

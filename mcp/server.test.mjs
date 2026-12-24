@@ -31,6 +31,7 @@ async function setup(t) {
   const bridge = startBridge(dir, () => time, items => {
     control.prompts++;
     control.reviewed = items;
+    control.duringReview?.();
     return control.approve;
   }, () => control.now);
   const client = new Client({ name: 'synthetic', version: '1' });
@@ -39,7 +40,7 @@ async function setup(t) {
   assert.equal((await fetch('http://127.0.0.1:' + bridge.server.address().port, { method: 'POST' })).status, 403);
   await client.connect(new StdioClientTransport({ command: process.execPath,
     args: [process.env.WORKDESKTOP_TEST_SERVER || fileURLToPath(new URL('./server.mjs', import.meta.url))], env: { P3_USER_DATA: dir } }));
-  assert.equal((await client.listTools()).tools.length, 5);
+  assert.equal((await client.listTools()).tools.length, 6);
   async function call(name, args, error = false) {
     const r = await client.callTool({ name, arguments: args });
     assert.equal(Boolean(r.isError), error, r.content[0].text);
@@ -144,4 +145,43 @@ test('explicit placements append five exact blocks in one revision or fail as a 
   assert.deepEqual(times(blocks.filter(b => ids.slice(0,4).includes(b.todoId))), items);
   const { todos } = await call('list_todos', {});
   assert.deepEqual(ids.slice(0,5).map(id => todos.find(t => t.id === id).totalSchedules), [10,3,4,5,1]);
+});
+
+test('MCP reschedule exposes workload, distinguishes move and retry, and rechecks after confirmation',async t=>{
+  const {day,call,add,control,snapshot}=await setup(t);
+  const date='2026-11-10';
+  add([['todo',{title:'Reading',dueDate:date,estimatedMinutes:150,progressPercent:25}]]);
+  const todoId=snapshot().todos[0].id;
+  const segment=(startTime,endTime)=>({todoId,startTime,endTime,startPeriod:1,endPeriod:1,date:day});
+  add([['schedule',{...segment('06:00','07:00'),actualSeconds:1200,failed:true}],
+    ['schedule',segment('13:00','14:00')]]);
+  const [task]=(await call('list_todos',{})).todos;
+  assert.deepEqual([task.progressPercent,task.actualSeconds,task.remainingMinutes,task.plannedMinutes,task.unplannedMinutes],
+    [25,1200,130,60,70]);
+  const list=async d=>(await call('list_schedule',{from:d,to:d})).blocks;
+  const [failed,planned]=await list(day);
+  const request={scheduleIds:[failed.scheduleId,planned.scheduleId],from:date,to:date,
+    blocked:[{date,start:'09:00',end:'10:00'}]};
+  const preview=()=>call('preview_reschedule',request);
+  const apply=(planId,error=false)=>call('apply_schedule',{planId},error);
+  const before=snapshot();
+  const p=await preview();
+  assert.deepEqual(p.items.map(i=>[i.action,i.start,i.end]),[['move','10:00','11:00'],['retry','11:00','11:40']]);
+  assert.equal((await apply(p.planId)).applied,false);
+  assert.deepEqual(snapshot(),before);
+  control.approve=true;
+  const stale=await preview();
+  control.duringReview=()=>add([['todo',{title:'changed'}]]);
+  await apply(stale.planId,true);
+  assert.deepEqual(snapshot().schedules,before.schedules);
+  control.duringReview=null;
+  const current=await preview();
+  assert.equal((await apply(current.planId)).count,2);
+  assert.deepEqual(await list(day),[failed]);
+  const [moved,retry]=await list(date);
+  assert.equal(moved.scheduleId,planned.scheduleId);
+  assert.equal(retry.retryOf,failed.scheduleId);
+  assert.equal(retry.actualSeconds,0);
+  await apply(current.planId,true);
+  await call('preview_reschedule',request,true);
 });

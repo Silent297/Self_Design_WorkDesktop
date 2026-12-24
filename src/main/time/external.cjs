@@ -1,3 +1,5 @@
+const { createPlans, reschedule, changesFor } = require('./reschedule.cjs');
+const { elapsed } = require('./workload.cjs');
 const { randomUUID } = require('node:crypto');
 const { check, object, uuid, integer, dayNumber, addDays, minute, clock, PERIODS,
   courseOccurs, timeRange, freeSlots, pick, date, validateSchedule } = require('./rules.cjs');
@@ -15,12 +17,13 @@ function range({ from, to }) {
   return Array.from({ length: days + 1 }, (_, i) => addDays(from, i));
 }
 
-function calendar(state, dates) {
+function calendar(state, dates, now) {
   const titles = new Map(state.todos.map(t => [t.id, t.title]));
   function block(item, date, title, done) {
     const [start, end] = timeRange(item).map(clock);
     return { date, title, start, end, done, type: item.todoId ? 'schedule' : 'course',
-      todoId: item.todoId, failed: item.failed };
+      todoId: item.todoId, failed: item.failed, ...(item.todoId ? { scheduleId:item.id, locked:item.locked,
+        actualSeconds:elapsed(item, now), running:!!item.timerStartedAt, retryOf:item.retryOf } : {}) };
   }
   return dates.flatMap(day => [
     ...state.courses.filter(c => courseOccurs(c, day, state.semester))
@@ -113,33 +116,23 @@ function exactPlan(state, todos, input, current) {
 }
 
 function createExternalTime(getTime, confirm, now = () => new Date()) {
-  const pending = new Map();
+  const plans = createPlans(now);
   let reviewing = false;
   function snapshot() {
     const data = unwrap(getTime().call('snapshot', { today: localDate(now()), sortBy: 'priority' }));
     check(data.state, '请先在工作台选择学期');
     return data;
   }
-  function verify(p) {
-    const { state } = snapshot();
-    const current = now();
-    check(p.expires > current.getTime() && p.semesterId === state.semester.id && p.revision === state.revision &&
-      p.items.every(i => i.date > localDate(current) || (i.date === localDate(current) &&
-        minute(i.start) > current.getHours()*60 + current.getMinutes())), '方案已过期或数据已变化，请重新预览');
-  }
   return async function call(name, input) {
     if (name === 'apply_schedule') {
       object(input, ['planId']);
-      const p = pending.get(uuid(input.planId));
-      check(p && !reviewing, '方案不存在或有确认正在进行');
-      pending.delete(input.planId);
-      verify(p);
+      check(!reviewing, '有确认正在进行');
+      const p = plans.take(input.planId, snapshot().state);
       reviewing = true;
       try {
         if (!await confirm(p.items)) return { applied: false };
-        verify(p);
-        const changes = p.items.map(i => ({ entityType: 'schedule', entityId: randomUUID(), op: 'create',
-          after: scheduleFields(i) }));
+        plans.verify(p, snapshot().state);
+        const changes = changesFor(p.items);
         const result = unwrap(getTime().call('mutate', { semesterId: p.semesterId, changes,
           expectedRevision: p.revision, idempotencyKey: 'mcp-' + input.planId }));
         return { applied: true, count: changes.length, revision: result.revision };
@@ -149,7 +142,7 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
     const context = { semester: state.semester.name, today: localDate(now()), revision: state.revision };
     if (name === 'list_schedule') {
       object(input, ['from', 'to']);
-      return { ...context, blocks: calendar(state, range(input)) };
+      return { ...context, blocks: calendar(state, range(input), now()) };
     }
     const all = Object.values(todos).flat().sort((a,b) => Number(b.pinned)-Number(a.pinned) ||
       b.scores.priority-a.scores.priority || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
@@ -157,10 +150,13 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
       object(input, ['includeDone']);
       return { ...context, todos: all.filter(t => !t.effectiveDone || input.includeDone === true)
         .map(t => pick(t, ['id','title','todoType','dueDate','estimatedMinutes','important','pinned',
-          'importance','effectiveDone','totalSchedules'])) };
+          'importance','effectiveDone','totalSchedules','progressPercent',
+          'actualSeconds','remainingMinutes','plannedMinutes','unplannedMinutes'])) };
     }
     let result;
-    if (name === 'preview_schedule_items') {
+    if (name === 'preview_reschedule') {
+      result = reschedule(state, input, now());
+    } else if (name === 'preview_schedule_items') {
       result = exactPlan(state, all, input, now());
     } else {
       check(name === 'preview_schedule', '未知工具');
@@ -168,10 +164,7 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
       result = plan(state, all, input, now());
     }
     if (!result.items.length) return { ...context, ...result };
-    const planId = randomUUID();
-    if (pending.size >= 16) pending.delete(pending.keys().next().value);
-    pending.set(planId, { semesterId: state.semester.id, revision: state.revision,
-      items: result.items, expires: now().getTime() + 300000 });
+    const planId = plans.save(state, result.items);
     return { ...context, ...result, planId };
   };
 }

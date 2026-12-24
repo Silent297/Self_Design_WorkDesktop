@@ -1,10 +1,29 @@
 # 学习工作台
 
-[外部 Agent 查询日程、待办和自动排程（MCP）](mcp/README.md) · 0.2.1 安装版使用开始菜单「SelfDesign WorkDesktop MCP」，开发版运行 `npm run start:mcp`。普通入口默认关闭。
+[开发方向与阶段验收](docs/开发方向.md)
+
+[外部 Agent 查询日程、待办和自动排程（MCP）](mcp/README.md) · 0.2.1 和 0.2.2 安装版使用开始菜单「SelfDesign WorkDesktop MCP」，开发版运行 `npm run start:mcp`。普通入口默认关闭。
 
 学习工作台是 Windows x64 桌面应用，把课程日程、待办、Markdown 笔记和可选的模型对话放在同一窗口。
 
 **[在 GitHub Releases 下载 Windows x64 安装包](https://github.com/Silent297/Self_Design_WorkDesktop/releases)**
+
+## 开发版 0.3.0-preview.1
+
+**首次启动前请退出工作台并备份整个 `%APPDATA%\SelfDesignWorkDesktopP3`。** 打开时间服务会自动将数据库从 v6 升至 v7。0.2.2 无法直接打开升级后的数据库。试用时可以在项目根目录用 PowerShell 运行以下命令，使用独立空目录，不接触原有学期。
+
+```powershell
+$env:P3_USER_DATA = Join-Path $PWD '_work\preview-time-v7'
+New-Item -ItemType Directory -Force -Path $env:P3_USER_DATA | Out-Null
+npm start
+```
+
+- **任务进度**　新建普通和无截止待办默认从 0% 开始。在「编辑待办」调整任务进度，设为 100% 或勾选完成只结束任务，不改写日程。取消完成回到 0%。旧待办留空时仍由日程联动，填写百分比后改为独立管理。日常项目按次完成。
+- **实际投入**　在日历打开一条日程，开始、暂停、继续或结束并完成本次日程。计时期间关闭窗口仍按自然时间累计，跨学期前请先暂停。可在编辑日程时补录或修正累计分钟数，修改后先保存。导出会保存截至导出时的秒数，导入不会自动开始计时。
+- **动态重排**　在原日程所在周打开「动态重排」，勾选 1–20 条，指定目标日期、每日可用时段和可选的临时占用。先预览，再确认。未来未执行日程会移动，失败或错过的日程会保留并补排未投入的分钟数。进行中的日程请先暂停并记录结果。编辑日程时可勾选「动态重排时锁定」。
+- **核对预算**　进度由人判断，时间单独计算。卡片的剩余时间按预计总时间扣除实际投入，减去已排的未来分钟数即为待排时间。任务完成时剩余归零。若耗尽预算仍未完成，请修正总估时或另行安排。
+
+重排只使用目标范围内的连续空档，不自动拆分，也不会挤占未选日程。日程、课程和已选日程的原时段均保留为本轮不可用时间。若有一条排不下，整批都不写入。预览五分钟有效。用户还可以使用 [MCP 重排](mcp/README.md#动态重排开发版)。构建后运行 `npm run verify:work-session` 验证合成场景。
 
 ## 0.2.1 的分类与时间编辑
 
@@ -53,6 +72,6 @@
 
 ## 本地构建
 
-在 Windows x64 上使用 Node.js 24，依次运行 `npm ci` 和 `npm run package:windows -- --release`。发布构建要求源码输入已提交。安装包、校验值与源码提交记录生成在 `_work/releases/` 的新目录中。自有 Agent 的合成端到端验证使用 `npm run build:renderer` 与 `npm run verify:standalone-agent`。
+在 Windows x64 上使用 Node.js 24，依次运行 `npm ci`、`npm ci --prefix mcp --ignore-scripts` 和 `npm run package:windows -- --release`。发布构建要求源码输入已提交。安装包、校验值与源码提交记录生成在 `_work/releases/` 的新目录中。自有 Agent 的合成端到端验证使用 `npm run build:renderer` 与 `npm run verify:standalone-agent`。
 
 第三方声明随安装包提供。界面和 Agent 依赖的声明位于安装目录的 `resources/THIRD_PARTY_NOTICES.txt`，Electron 和 Chromium 声明位于安装目录根部。

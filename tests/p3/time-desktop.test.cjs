@@ -1,4 +1,5 @@
 const {test}=require('node:test');
+const { removeTimeTracking } = require('../p2/legacy-time-schema.cjs');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {randomUUID}=require('node:crypto');
@@ -131,6 +132,7 @@ test('todo recycle bin backfills dated legacy completions and gives uncertain on
   svc.close();
 
   const db = new DatabaseSync(filename);
+  removeTimeTracking(db);
   db.exec(`ALTER TABLE todos DROP COLUMN category_detail; ALTER TABLE todos DROP COLUMN completion_since; ALTER TABLE todos DROP COLUMN completion_date;
     DELETE FROM schema_migrations WHERE version>=5; PRAGMA user_version=4;`);
   db.prepare('DELETE FROM executions WHERE semester_id=?').run(second.id);
@@ -157,7 +159,7 @@ test('desktop time: conflict preview is read-only and excludes the moved record 
  assert.equal(svc.call('conflicts',{...input,candidate:{entityType:'schedule',op:'create',after:{todoId,date:'2026-11-12',startPeriod:1,endPeriod:1,startTime:'09:30',endTime:'10:30'}}}).error.code,'CONFLICT');assert.deepEqual(read(svc).state,state);
 });
 
-test('desktop time: v5 categories and linked schedules survive v6, custom colors round-trip and reset', t => {
+test('desktop time: v5 categories and linked schedules survive v7, custom colors round-trip and reset', t => {
   const file = path.join(testDirectory('category-v5-'), 'time.sqlite');
   const initial = createDesktopTime(file);
   seed(initial);
@@ -170,6 +172,7 @@ test('desktop time: v5 categories and linked schedules survive v6, custom colors
   const before = read(initial).state;
   initial.close();
   const db = new DatabaseSync(file);
+  removeTimeTracking(db);
   db.exec('ALTER TABLE todos DROP COLUMN category_detail; DELETE FROM schema_migrations WHERE version=6; PRAGMA user_version=5;');
   db.close();
   const svc = createDesktopTime(file);

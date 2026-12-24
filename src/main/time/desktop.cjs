@@ -1,9 +1,14 @@
 const { createTimeWorkbench, sortedTodos } = require('./workbench.cjs');
+const { createPlans, reschedule, changesFor } = require('./reschedule.cjs');
+const { workload } = require('./workload.cjs');
+const { localDate } = require('../../shared/calendar-clock.cjs');
 const { todoArchive } = require('./todo-retention.cjs');
 const { object, date, check, addDays, weekNumber, timeRange, courseOccurs, PERIODS } = require('./rules.cjs');
 function createDesktopTime(filename, options = {}) {
   const service = createTimeWorkbench({ filename, notesProvider: options.getNotes ?? null });
   const trusted = service.trusted;
+  const now = options.now || (() => new Date());
+  const plans = createPlans(now);
   const methods = {
     'semesters.create': input => trusted.semesters.create(input),
     'semesters.switch': input => trusted.semesters.switch(input),
@@ -13,11 +18,30 @@ function createDesktopTime(filename, options = {}) {
       return trusted.semesters.delete(input);
     },
     mutate: input => trusted.mutate(input),
+    timer: input => trusted.timer(input),
     reorderTodos: input => trusted.reorderTodos(input),
     updateSchedulesByTodo: input => trusted.updateSchedulesByTodo(input),
     markCourseDone: input => trusted.markCourseDone(input),
     conflicts: input => trusted.conflicts(input),
     repeatPreview: input => trusted.repeatPreview(input),
+    previewReschedule(input) {
+      object(input, ['semesterId','expectedRevision','request']);
+      const result = methods.snapshot({today:localDate(now()),sortBy:'priority'});
+      if (!result.ok) return result;
+      const { state } = result.data;
+      check(state && state.semester.id === input.semesterId && state.revision === input.expectedRevision,
+        '日程已变化，请关闭后重新选择');
+      const {items} = reschedule(state, input.request, now());
+      return {ok:true, data:{items, planId:plans.save(state, items)}};
+    },
+    applyReschedule(input) {
+      object(input, ['planId']);
+      const result = methods.snapshot({today:localDate(now()),sortBy:'priority'});
+      if (!result.ok) return result;
+      const plan = plans.take(input.planId, result.data.state);
+      return trusted.mutate({semesterId:plan.semesterId, expectedRevision:plan.revision,
+        changes:changesFor(plan.items), idempotencyKey:'reschedule-'+input.planId});
+    },
     snapshot(input) {
       object(input, ['semesterId', 'today', 'sortBy', 'week']); date(input.today);
       check(['priority','urgency','importance'].includes(input.sortBy), 'Invalid sort mode');
@@ -34,9 +58,10 @@ function createDesktopTime(filename, options = {}) {
         ...c, date:day, range:timeRange(c), effectiveDone:c.doneDates.includes(day), entityType:'course',
       })));
       const scheduledIds = new Set(state.schedules.filter(s=>dates.includes(s.date)).map(s=>s.todoId));
+      const summary = workload(state, input.today, now());
       const todos = Object.fromEntries(['normal','routine','undated'].map(type=>[type,sortedTodos(state,input.today,input.sortBy,type)
         .filter(todo=>!archived.has(todo.id))
-        .map(todo=>({...todo,scheduledInWeek:scheduledIds.has(todo.id)}))]));
+        .map(todo=>({...todo,...summary(todo),scheduledInWeek:scheduledIds.has(todo.id)}))]));
       const todoTrash = state.todos.filter(todo=>archived.has(todo.id)).map(todo=>({ ...todo, completion:archived.get(todo.id) }))
         .sort((a,b)=>b.completion.since.localeCompare(a.completion.since) || a.title.localeCompare(b.title,'zh-CN'));
       return { ok:true, data:{ semesters:semesters.data, state, week, dates, todos, todoTrash, periods:PERIODS,

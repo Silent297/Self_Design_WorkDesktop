@@ -61,7 +61,12 @@ async function main() {
     }
     const snapshot = () => call('snapshot', { today, sortBy: 'priority' });
     if (phase === 'seed') await seed(call, snapshot);
-    else assert.deepEqual((await snapshot()).state, JSON.parse(fs.readFileSync(beforeFile, 'utf8')));
+    else {
+      const expected = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
+      for (const todo of expected.todos) todo.progressPercent = null;
+      for (const s of expected.schedules) Object.assign(s, { actualSeconds: 0, timerStartedAt: null, locked: false, retryOf: null });
+      assert.deepEqual((await snapshot()).state, expected);
+    }
   } finally {
     await app.close();
   }
@@ -71,7 +76,7 @@ async function main() {
     try { await backup(db, backupFile); }
     finally { db.close(); }
   } else {
-    openDatabase(database, 6).close();
+    openDatabase(database, 7).close();
     openDatabase(backupFile, 4).close();
   }
 }

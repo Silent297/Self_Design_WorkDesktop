@@ -54,6 +54,8 @@ function createMigration({ store, notify, fault }) {
     notify({ type: 'migration.changed', migrationId: batchId });
   }
   function replace(target) {
+    check(!store.db.prepare('SELECT 1 FROM schedules WHERE timer_started_at IS NOT NULL LIMIT 1').get(),
+      '请先暂停计时再更换数据');
     const desired = new Set(target.states.map(s => s.semester.id));
     for (const state of store.semesters()) if (!desired.has(state.semester.id)) store.persist(state, null);
     for (const state of clone(target.states)) {
@@ -118,16 +120,19 @@ function createMigration({ store, notify, fault }) {
           const sourceId = state.sourceId;
           delete state.sourceId;
           state.semester.id = allocate(sourceId, 'semester', state.semester.id, input.mode === 'as-new');
-          const todoMap = new Map();
+          const todoMap = new Map(), scheduleMap = new Map();
           for (const [type, group] of Object.entries(groups)) for (const item of state[group]) {
             const oldId = item.id;
             item.id = allocate(sourceId, type, oldId);
             item.semesterId = state.semester.id;
             if (type === 'todo') todoMap.set(oldId, item.id);
+            if (type === 'schedule') scheduleMap.set(oldId, item.id);
           }
           for (const schedule of state.schedules) {
             check(todoMap.has(schedule.todoId), 'Schedule relation is missing from the selected semester');
             schedule.todoId = todoMap.get(schedule.todoId);
+            if (schedule.retryOf) schedule.retryOf = scheduleMap.get(schedule.retryOf);
+            schedule.timerStartedAt = null;
           }
           validateState(state);
           return state;
@@ -231,6 +236,14 @@ function createMigration({ store, notify, fault }) {
         states = ids.map(id => { const state = all.find(s => s.semester.id === id); check(state, 'Export semester not found'); return state; });
       }
       const active = states.some(s => s.semester.id === store.active()) ? store.active() : states[0].semester.id;
+      // Exports are snapshots, never resume an imported stopwatch.
+      const now = Date.now();
+      for (const state of states) for (const s of state.schedules) {
+        if (s.timerStartedAt) {
+          s.actualSeconds += Math.max(0, Math.floor((now - s.timerStartedAt) / 1000));
+          s.timerStartedAt = null;
+        }
+      }
       const data = portable(states, active);
       return { formatVersion: 3, data, text: JSON.stringify(data, null, 2), contentHash: hash(data) };
     },

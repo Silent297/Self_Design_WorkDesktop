@@ -38,7 +38,7 @@ test('Electron with isolated userData accepts MCP and removes the session on exi
     await app.firstWindow({ timeout: 20000 });
     await client.connect(new StdioClientTransport({ command: process.execPath,
       args: [server], env: { P3_USER_DATA: dir } }));
-    assert.equal((await client.listTools()).tools.length, 5);
+    assert.equal((await client.listTools()).tools.length, 6);
     const r = await client.callTool({ name: 'list_todos', arguments: {} });
     assert.equal(JSON.parse(r.content[0].text).semester, 'Synthetic MCP');
     const items = ['14:00','19:00'].map(start => ({ todoId, date: '2099-01-01', start, end: start.slice(0,3)+'30' }));

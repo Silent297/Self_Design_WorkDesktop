@@ -554,3 +554,33 @@ dialog::backdrop { background: var(--backdrop); }
 .time-wheel span { line-height: 23px; font-size: 12px; color: var(--text-2); }
 .time-wheel b { line-height: 30px; background: var(--accent-soft); color: var(--accent); font-size: 16px; border-radius: 6px; }
 .time-wheel span:hover { color: var(--accent); background: var(--surface-3); border-radius: 6px; }
+
+/* Workload and time tracking */
+.work-progress { margin: 8px 0 0 26px; font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.work-progress > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.work-progress .progress-meter { flex-wrap: nowrap; margin-bottom: 4px; color: var(--accent); }
+.progress-meter progress { flex: 1; min-width: 0; height: 6px; border: 0; border-radius: 6px; overflow: hidden; }
+.progress-meter progress::-webkit-progress-bar { background: var(--surface-3); }
+.progress-meter progress::-webkit-progress-value { background: var(--accent); border-radius: 6px; }
+.work-gap { color: var(--accent); font-weight: 600; }
+.progress-help, .timer-controls small, .replan-review, .replan-source small { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.55; }
+.timer-controls, .replan-source, .replan-blocked, .replan-review { grid-column: 1 / -1; min-width: 0; }
+.timer-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.timer-bar, .timer-controls button { color: var(--accent); background: var(--accent-soft); }
+.timer-bar span { flex: 1; min-width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timer-bar b { font-variant-numeric: tabular-nums; }
+.replan-source > div { margin-top: 8px; max-height: 190px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+.form-fields .replan-source label { display: grid; align-items: center; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); cursor: pointer; }
+.replan-source label:has(:checked) { background: var(--accent-soft); }
+.replan-source label:has(:disabled) { opacity: .6; cursor: default; }
+.form-fields .replan-source input[type=checkbox] { align-self: center; accent-color: var(--accent); }
+.replan-source span, .replan-review strong { overflow-wrap: anywhere; color: var(--text); font-weight: 550; }
+.replan-source em { font-style: normal; font-size: var(--fs-xs); }
+.replan-source small, .replan-review small { display: block; font-weight: 400; font-variant-numeric: tabular-nums; }
+.replan-blocked summary { cursor: pointer; font-size: var(--fs-sm); color: var(--accent); }
+.replan-blocked > div { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.replan-blocked label { flex: auto; }
+.replan-review { background: var(--surface-2); padding: 10px 12px; border-radius: var(--r-md); overflow-wrap: anywhere; }
+.replan-review div + div { padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--border); }
+.replan-review b { color: var(--accent); }
+.time-dialog:has(.replan-source) footer { position: sticky; bottom: -24px; background: var(--surface); padding: 12px 0; }

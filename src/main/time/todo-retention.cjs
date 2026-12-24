@@ -18,6 +18,7 @@ function scheduleCounts(schedules) {
 
 function todoIsDone(todo, counts = emptyScheduleCounts) {
   if (!todo || todo.todoType === 'routine') return false;
+  if (todo.progressPercent != null) return todo.progressPercent === 100;
   return counts.totalSchedules > 0 ? counts.completedSchedules === counts.totalSchedules : todo.done;
 }
 
