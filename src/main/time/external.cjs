@@ -1,8 +1,9 @@
 const { createPlans, reschedule, changesFor } = require('./reschedule.cjs');
+const { automatic } = require('./planning.cjs');
 const { elapsed } = require('./workload.cjs');
 const { randomUUID } = require('node:crypto');
-const { check, object, uuid, integer, dayNumber, addDays, minute, clock, PERIODS,
-  courseOccurs, timeRange, freeSlots, pick, date, validateSchedule } = require('./rules.cjs');
+const { check, object, uuid, dayNumber, addDays, minute, clock, PERIODS,
+  courseOccurs, timeRange, pick, date, validateSchedule } = require('./rules.cjs');
 const { localDate } = require('../../shared/calendar-clock.cjs');
 const { toTimePatch } = require('../../shared/time-entry.cjs');
 
@@ -33,40 +34,6 @@ function calendar(state, dates, now) {
   ].sort((a, b) => a.start.localeCompare(b.start)));
 }
 
-function plan(state, todos, input, now) {
-  const { from, to, start = '09:00', end = '21:00', defaultMinutes = 30, todoIds } = input;
-  range(input);
-  const today = localDate(now);
-  check(from >= today && minute(start) < minute(end), '请指定今天或以后的日期和递增的时间窗口');
-  integer(defaultMinutes, 1, 720, 'defaultMinutes');
-  if (todoIds !== undefined) {
-    check(Array.isArray(todoIds) && todoIds.length > 0 && todoIds.length <= 20, '请选择 1 至 20 项');
-    todoIds.forEach(uuid);
-    check(todoIds.every(id => todos.some(t => t.id === id)), '待办不存在或已归档');
-  }
-  const slots = freeSlots(state, { from, to, granularityMinutes: 1 }).map(s => ({
-    date: s.date, end: Math.min(minute(s.end), minute(end)),
-    start: Math.max(minute(s.start), minute(start), s.date === today ? now.getHours()*60 + now.getMinutes()+1 : 0),
-  }));
-  const items = [], skipped = [];
-  for (const t of todos) {
-    if (todoIds ? !todoIds.includes(t.id) : t.effectiveDone || t.todoType === 'routine' || t.totalSchedules) continue;
-    const duration = t.estimatedMinutes || defaultMinutes;
-    const slot = slots.find(s => (!t.dueDate || s.date <= t.dueDate) && s.end - s.start >= duration);
-    const reason = t.effectiveDone ? '已完成' : t.todoType === 'routine' ? '例行任务' :
-      t.totalSchedules ? '已有日程' : items.length >= 20 ? '每批最多 20 项' :
-      !slot ? '截止日及窗口内无连续空档' : null;
-    if (reason) {
-      skipped.push({ todoId: t.id, title: t.title, reason });
-      continue;
-    }
-    items.push({ todoId: t.id, title: t.title, important: t.important, date: slot.date,
-      start: clock(slot.start), end: clock(slot.start + duration) });
-    slot.start += duration;
-  }
-  return { items, skipped };
-}
-
 function scheduleFields(item) {
   return { todoId: item.todoId, important: item.important, date: item.date,
     ...toTimePatch({ startTime: item.start, endTime: item.end }, PERIODS) };
@@ -84,6 +51,7 @@ function exactPlan(state, todos, input, current) {
     const todo = available.get(uuid(entry.todoId));
     check(todo, label + '：当前学期找不到此待办或已归档');
     check(todo.todoType === 'normal' && todo.dueDate, label + '：仅支持有截止日期的普通待办');
+    check(!todo.blockedBy.length,label+' 等待完成「'+todo.blockedBy.join('、')+'」');
     const day = date(entry.date);
     const start = minute(entry.start);
     check(start < minute(entry.end), label + '：结束时间必须晚于开始时间');
@@ -148,9 +116,10 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
       b.scores.priority-a.scores.priority || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
     if (name === 'list_todos') {
       object(input, ['includeDone']);
-      return { ...context, todos: all.filter(t => !t.effectiveDone || input.includeDone === true)
+      return { ...context, preferences:state.semester.preferences, todos: all.filter(t => !t.effectiveDone || input.includeDone === true)
         .map(t => pick(t, ['id','title','todoType','dueDate','estimatedMinutes','important','pinned',
-          'importance','effectiveDone','totalSchedules','progressPercent',
+          'importance','effectiveDone','totalSchedules','progressPercent','steps','dependsOn','blockedBy',
+          'chunkMinutes','splittable','deadlineRisk','availableMinutes',
           'actualSeconds','remainingMinutes','plannedMinutes','unplannedMinutes'])) };
     }
     let result;
@@ -160,8 +129,7 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
       result = exactPlan(state, all, input, now());
     } else {
       check(name === 'preview_schedule', '未知工具');
-      object(input, ['from','to','start','end','todoIds','defaultMinutes']);
-      result = plan(state, all, input, now());
+      result = automatic(state, all, input, now());
     }
     if (!result.items.length) return { ...context, ...result };
     const planId = plans.save(state, result.items);

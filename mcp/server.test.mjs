@@ -185,3 +185,30 @@ test('MCP reschedule exposes workload, distinguishes move and retry, and recheck
   await apply(current.planId,true);
   await call('preview_reschedule',request,true);
 });
+
+test('MCP reads steps and constraints, refuses blocked dependencies and commits a complete split preview',async t=>{
+  const {run,add,call,snapshot,day,control}=await setup(t);
+  const s=snapshot().semester;
+  const preferences={start:'10:00',end:'13:00',breakStart:'11:00',breakEnd:'12:00',buffer:5,reserve:15};
+  run('semesters.updateSettings',{semesterId:s.id,expectedVersion:s.version,patch:{preferences}});
+  add([['todo',{title:'Prepare',progressPercent:0}]]);
+  const parent=snapshot().todos[0];
+  add([['todo',{title:'Read',steps:[{title:'Review',done:false}],dependsOn:[parent.id],
+    splittable:true,chunkMinutes:45,dueDate:day,estimatedMinutes:90}]]);
+  const listing=await call('list_todos',{});
+  assert.deepEqual(listing.preferences,preferences);
+  const task=listing.todos.find(t=>t.title==='Read');
+  assert.deepEqual(task.blockedBy,['Prepare']);
+  assert.equal(task.steps[0].title,'Review');
+  const args={from:day,to:day,todoIds:[task.id]};
+  assert.match((await call('preview_schedule',args)).skipped[0].reason,/等待完成/);
+  await call('preview_schedule_items',{items:[{todoId:task.id,date:day,start:'10:00',end:'10:45'}]},true);
+  run('mutate',{semesterId:s.id,expectedRevision:snapshot().revision,idempotencyKey:randomUUID(),
+    changes:[{entityType:'todo',entityId:parent.id,baseVersion:parent.version,op:'update',after:{done:true}}]});
+  const plan=await call('preview_schedule',args);
+  assert.deepEqual(plan.items.map(i=>[i.start,i.end]),[['10:00','10:45'],['12:00','12:45']]);
+  assert.equal(snapshot().schedules.length,0);
+  control.approve=true;
+  assert.equal((await call('apply_schedule',{planId:plan.planId})).count,2);
+  assert.equal((await call('preview_schedule',args)).items.length,0);
+});

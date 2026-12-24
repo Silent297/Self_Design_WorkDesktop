@@ -10,9 +10,18 @@ Windows 0.2.2 安装版和开发版支持本机 stdio MCP。内置 Agent 可保�
 
 已有 DSH 插件可继续使用原配置，无需重复安装。若需脱离源码目录，请在 DSH 里先停用原有 workdesktop 客户端，再添加安装目录下的 `resources/mcp/dsh-bundle`，确保 DSH 能通过 PATH 找到 node。不要同时启用两份同名配置。
 
+## 自动排程（开发版）
+
+工作台 0.3.0-preview.2 与 MCP 1.3.0 配套。工具名不变，重启两端后生效。开发版将数据升级到 v8，首次试用请按[隔离启动说明](../README.md#开发版-030-preview2)指定独立目录。
+
+- `list_todos` 返回学期偏好 `preferences` 以及各待办的 `steps`、`dependsOn`、`blockedBy`、`splittable`、`chunkMinutes`、`availableMinutes`、`deadlineRisk`。前置任务使用 ID 引用，阻塞原因返回未完成的前置任务名称。可用时间只按单项评估，未评估时为 null。外部客户端也会收到子任务文本。
+- `preview_schedule` 默认跳过已有日程的待办。显式提供 `todoIds` 可为有估时的可拆分待办补足待排分钟。优先排满分段，剩余不足一段时缩短，整项排不下会加入 `skipped`，不会占用其他任务的时间。上限为 20 个时段。未估时按 30 分钟，估时为零时跳过。
+- 自动排程及动态重排均支持 `blocked` 临时占用，格式见下方示例。指定的每日时段与学期作息取交集，避开午休并保留缓冲和每日留白。精确指定时段的 `preview_schedule_items` 可覆盖作息偏好。三种预览均检查前置任务。
+- 核对全部时段及跳过项后再提交 `apply_schedule`。重排补做可拆分且有估时的任务时，最多补到其待排余额。
+
 ## 动态重排（开发版）
 
-工作台 0.3.0-preview.1 与 MCP 1.2.0 配套使用。0.2.2 的主程序不支持重排，单独更换 MCP 脚本无法启用该功能。升级前备份用户目录，或用独立的 `P3_USER_DATA` 测试。工作台和 MCP 客户端都需重启。
+从工作台 0.3.0-preview.1 与 MCP 1.2.0 起支持动态重排。0.2.2 的主程序不支持重排，单独更换 MCP 脚本无法启用该功能。升级前备份用户目录，或用独立的 `P3_USER_DATA` 测试。工作台和 MCP 客户端都需重启。
 
 1. 用 `list_todos` 查看任务进度 `progressPercent`（空值表示旧联动模式）、实际投入秒数 `actualSeconds`、剩余、已排和未排分钟数 `remainingMinutes`、`plannedMinutes`、`unplannedMinutes`。
 2. 用 `list_schedule` 找到原日程的 `scheduleId`，检查 `locked`、`running`、`actualSeconds` 和补排来源 `retryOf`。选用日程 ID，别把待办 ID 当作日程 ID。课程不能移动。
@@ -78,9 +87,9 @@ tool_timeout_sec = 120
 
 - `list_todos` 默认查询未完成待办，传 `includeDone: true` 可包含已完成项，不含归档。
 - `list_schedule` 查询课程和日程。日期参数 `from` 和 `to` 均为本机 YYYY-MM-DD，含首尾，最多 31 天。
-- `preview_schedule` 接受相同日期参数，可选 `todoIds`、`start`、`end` 和 `defaultMinutes`。默认 09:00 至 21:00，最早 07:00，缺少正数估时时按 30 分钟。先排置顶项，再按工作台优先级寻找截止日以内最早的连续空档，避开课程、日程、假期和过去时间。每批最多 20 项，跳过已完成、例行和有任何关联日程的任务。不会拆分、移动或删除已有安排。日期由调用方选择，请保持在目标学期内。
+- 0.2.2 安装版的 `preview_schedule` 接受相同日期参数，可选 `todoIds`、`start`、`end` 和 `defaultMinutes`。默认 09:00 至 21:00，最早 07:00，缺少正数估时时按 30 分钟。先排置顶项，再按工作台优先级寻找截止日以内最早的连续空档，避开课程、日程、假期和过去时间。每批最多 20 项，跳过已完成、例行和有任何关联日程的任务。不会拆分、移动或删除已有安排。日期由调用方选择，请保持在目标学期内。
 - `preview_schedule_items` 精确预览追加时段，支持已有历史排程和同一待办多段。参数见下方。
-- `apply_schedule` 只接受任一预览工具返回的 `planId`，五分钟内有效，一次使用。工作台弹窗默认取消。确认时复核学期、版本和时间，整批新增。客户端超时后先核实日程再重试。不会后台定时运行。
+- `apply_schedule` 只接受任一预览工具返回的 `planId`，五分钟内有效，一次使用。工作台弹窗默认取消。确认时复核学期、版本和时间，整批应用。客户端超时后先核实日程再重试。不会后台定时运行。
 
 ## 指定时段（工作台 0.2.2、MCP 1.1.0 起）
 

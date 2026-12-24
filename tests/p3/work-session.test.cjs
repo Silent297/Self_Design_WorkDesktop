@@ -149,3 +149,136 @@ test('v6 upgrade retains legacy completion rules, estimates and versions',t=>{
   for (const id of [f.first,f.second]) good(f.edit('schedule',id,{done:true}));
   assert.equal(f.read().todos.normal[0].effectiveDone,true);
 });
+
+const prefs={start:'09:00',end:'12:00',breakStart:'10:10',breakEnd:'11:00',buffer:10,reserve:15};
+function settings(f,preferences=prefs) {
+  const s=f.read().state.semester;
+  return f.call('semesters.updateSettings',{semesterId:s.id,expectedVersion:s.version,patch:{preferences}});
+}
+function auto(f,ids,options={}) {
+  return good(f.call('previewAuto',{...f.context(),request:{from:next,to:next,todoIds:ids,...options}}));
+}
+
+test('checklist and dependency graph survive reopen and portable remapping, refusing cycles and dangling references',t=>{
+  const f=setup(t);
+  const id=randomUUID(),steps=[{title:'Draft',done:true},{title:'Review',done:false}];
+  good(settings(f));
+  good(f.mutate([f.create('todo',{title:'Prepare',steps,progressPercent:0},id)]));
+  good(f.edit('todo',f.todoId,{dependsOn:[id]}));
+  f.reopen();
+  assert.deepEqual(f.read().state.semester.preferences,prefs);
+  const task=()=>f.read().todos.normal.find(item=>item.id===f.todoId);
+  assert.deepEqual(task().blockedBy,['Prepare']);
+  assert.match(f.preview([f.first]).error.message,/等待完成/);
+  assert.match(auto(f,[f.todoId]).skipped[0].reason,/等待完成/);
+  assert.match(f.edit('todo',id,{dependsOn:[f.todoId]}).error.message,/循环/);
+  assert.equal(f.edit('todo',id,{dependsOn:[id]}).ok,false);
+  assert.equal(f.edit('todo',id,{steps:[{title:' ',done:false}]}).ok,false);
+  assert.equal(f.mutate([{op:'delete',entityType:'todo',entityId:id,baseVersion:1}]).ok,false);
+  good(f.edit('todo',id,{done:true}));
+  assert.deepEqual(task().blockedBy,[]);
+  const sourceText=good(f.migration.export({})).text;
+  const report=good(f.migration.preview({sourceName:'tasks.json',sourceText,mode:'as-new'}));
+  const binding={id:report.id,revision:report.revision,contentHash:report.contentHash};
+  good(f.migration.approve(binding));
+  good(f.migration.execute({...binding,idempotencyKey:randomUUID()}));
+  const copy=f.read().state;
+  const parent=copy.todos.find(t=>t.title==='Prepare');
+  assert.notEqual(parent.id,id);
+  assert.deepEqual(parent.steps,steps);
+  assert.deepEqual(copy.todos.find(t=>t.title==='Long task').dependsOn,[parent.id]);
+  assert.deepEqual(copy.semester.preferences,prefs);
+});
+
+test('capacity, lunch, buffer and reserve match split previews without partially committing a task',t=>{
+  const f=setup(t);
+  good(settings(f));
+  assert.equal(settings(f,{...prefs,buffer:-1}).ok,false);
+  assert.equal(settings(f,{...prefs,breakEnd:null}).ok,false);
+  const id=randomUUID(), small=randomUUID();
+  good(f.mutate([f.create('todo',{title:'Split',dueDate:next,splittable:true,chunkMinutes:30,estimatedMinutes:200,important:true},id),
+    f.create('todo',{title:'Small',estimatedMinutes:20},small)]));
+  const task=()=>f.read().todos.normal.find(row=>row.id===id);
+  // Today has a 09:00–10:00 schedule. 11:00–11:45 fits 30+5. Tomorrow fits 30+30+30+5.
+  assert.equal(task().availableMinutes,130);
+  assert.match(task().deadlineRisk,/70 分钟/);
+  const partial=auto(f,[id,small]);
+  assert.equal(partial.items.length,1);
+  assert.equal(partial.items[0].start,'09:00');
+  assert.equal(partial.items[0].todoId,small);
+  assert.equal(partial.skipped[0].todoId,id);
+  good(f.edit('todo',id,{estimatedMinutes:95}));
+  const plan=auto(f,[id],{start:'07:00',end:'22:00'});
+  assert.deepEqual(plan.items.map(s=>[s.start,s.end]),[['09:00','09:30'],['09:40','10:10'],['11:00','11:30'],['11:40','11:45']]);
+  good(settings(f,{...prefs,reserve:20}));
+  assert.equal(f.apply(plan.planId).ok,false);
+  assert.equal(auto(f,[id]).planId,null);
+  good(settings(f));
+  good(f.apply(auto(f,[id]).planId));
+  assert.equal(task().unplannedMinutes,0);
+  assert.equal(auto(f,[id]).items.length,0);
+  assert.equal(f.preview([f.first]).ok,false);
+});
+
+test('continuous tasks see fragmentation and replan uses course buffers with semester constraints',t=>{
+  const f=setup(t);
+  good(settings(f));
+  const id=randomUUID();
+  good(f.mutate([f.create('todo',{title:'Unsplittable',dueDate:next,estimatedMinutes:80},id),
+    f.create('course',{name:'Workshop',day:1,startPeriod:1,endPeriod:1,startTime:'08:00',endTime:'09:00',startWeek:1,endWeek:1})]));
+  const task=f.read().todos.normal.find(row=>row.id===id);
+  assert.match(task.deadlineRisk,/连续空档只有 60/);
+  assert.equal(auto(f,[id]).items.length,0);
+  const move=good(f.preview([f.first])).items[0];
+  assert.deepEqual([move.start,move.end],['09:10','10:10']);
+  assert.equal(f.edit('todo',id,{chunkMinutes:30}).ok,false);
+  good(f.edit('todo',id,{splittable:true,chunkMinutes:1}));
+  good(settings(f,{...prefs,buffer:0}));
+  assert.match(auto(f,[id]).skipped[0].reason,/20 个时段/);
+});
+
+test('v7 upgrade preserves manual progress and seconds, explicit split planning only fills the unscheduled balance',t=>{
+  const f=setup(t);
+  good(f.edit('schedule',f.first,{actualSeconds:1200,failed:true}));
+  const before=f.read().state;
+  f.reopen(file=>{
+    const db=new DatabaseSync(file);
+    db.exec(`ALTER TABLE semesters DROP COLUMN preferences_json;
+      ALTER TABLE todos DROP COLUMN planning_json;
+      DELETE FROM schema_migrations WHERE version=8;
+      PRAGMA user_version=7;`);
+    db.close();
+  });
+  assert.deepEqual(f.read().state,before);
+  good(f.edit('todo',f.todoId,{splittable:true,chunkMinutes:60}));
+  const plan=auto(f,[f.todoId]);
+  assert.deepEqual(plan.items.map(s=>[s.start,s.end]),[['09:00','10:00'],['10:00','11:00'],['11:00','12:00'],['12:00','12:40']]);
+  good(f.apply(plan.planId));
+  assert.equal(f.read().todos.normal[0].unplannedMinutes,0);
+  assert.equal(auto(f,[f.todoId]).planId,null);
+  assert.match(f.preview([f.first]).error.message,/已无待排时间/);
+});
+
+test('a short break does not erase the inter-task buffer in capacity, auto or retry previews',t=>{
+  const f=setup(t);
+  good(settings(f,{...prefs,breakStart:'09:30',breakEnd:'09:35',end:'10:10',reserve:0}));
+  const id=randomUUID();
+  good(f.mutate([f.create('todo',{title:'Short break',dueDate:next,estimatedMinutes:60,splittable:true,chunkMinutes:30},id)]));
+  assert.equal(f.read().todos.normal.find(t=>t.id===id).availableMinutes,60);
+  assert.deepEqual(auto(f,[id]).items.map(s=>s.start),['09:00','09:40']);
+  good(f.edit('schedule',f.first,{failed:true,actualSeconds:1800}));
+  good(f.edit('schedule',f.second,{failed:true,actualSeconds:5400}));
+  assert.deepEqual(good(f.preview([f.first,f.second])).items.map(i=>i.start),['09:00','09:40']);
+});
+
+test('a distant semester only evaluates the term itself and ignores bookings after the deadline',t=>{
+  const f=setup(t);
+  const s=f.read().state.semester;
+  good(f.call('semesters.updateSettings',{semesterId:s.id,expectedVersion:s.version,
+    patch:{firstWeekMonday:'2030-01-07',totalWeeks:1}}));
+  good(f.edit('todo',f.todoId,{dueDate:'2030-01-07'}));
+  good(f.edit('schedule',f.second,{date:'2030-01-08'}));
+  const task=f.read().todos.normal[0];
+  assert.equal(task.plannedMinutes,60);
+  assert.equal(task.availableMinutes,720);
+});

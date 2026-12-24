@@ -56,9 +56,9 @@ const PERIODS = Object.freeze([
   ['21:10', '21:55'],
 ].map(pair => Object.freeze(pair)));
 const FIELDS = Object.freeze({
-  semester: ['name', 'firstWeekMonday', 'totalWeeks', 'holidays'],
+  semester: ['name', 'firstWeekMonday', 'totalWeeks', 'holidays', 'preferences'],
   course: ['name', 'category', 'day', 'startPeriod', 'endPeriod', 'startTime', 'endTime', 'startWeek', 'endWeek', 'doneDates'],
-  todo: ['title', 'category', 'todoType', 'dueDate', 'done', 'important', 'importance', 'pinned', 'order', 'estimatedMinutes', 'splittable', 'progressPercent'],
+  todo: ['title', 'category', 'todoType', 'dueDate', 'done', 'important', 'importance', 'pinned', 'order', 'estimatedMinutes', 'splittable', 'progressPercent', 'steps', 'dependsOn', 'chunkMinutes'],
   schedule: ['todoId', 'date', 'startPeriod', 'endPeriod', 'startTime', 'endTime', 'done', 'important', 'failed', 'actualSeconds', 'timerStartedAt', 'locked', 'retryOf'],
 });
 function timeRange(item) {
@@ -84,15 +84,25 @@ function courseOccurs(course, day, semester) {
 function normalize(type, input, old = null) {
   object(input, FIELDS[type], `${type} patch`);
   const defaults = {
-    semester: { name: '', firstWeekMonday: null, totalWeeks: 18, holidays: [] },
+    semester: { name: '', firstWeekMonday: null, totalWeeks: 18, holidays: [], preferences:null },
     course: { category: 'major', startTime: null, endTime: null, doneDates: [] },
     todo: { category: 'homework', todoType: 'normal', dueDate: null, done: false, important: false,
-      importance: 3, pinned: false, order: 0, estimatedMinutes: null, splittable: null, progressPercent: null },
+      importance: 3, pinned: false, order: 0, estimatedMinutes: null, splittable: null, progressPercent: null, steps:[], dependsOn:[], chunkMinutes:null },
     schedule: { startTime: null, endTime: null, done: false, important: false, failed: false,
       actualSeconds: 0, timerStartedAt: null, locked: false, retryOf: null },
   };
   const item = { ...(old || defaults[type]), ...input };
   if (type === 'semester') {
+    if (item.preferences != null) {
+      const p = item.preferences;
+      object(p, ['start','end','breakStart','breakEnd','buffer','reserve'], 'preferences');
+      check(minute(p.start) >= 420 && minute(p.start) < minute(p.end), '作息须在 07:00 至 24:00 内，结束晚于开始');
+      if (p.breakStart != null || p.breakEnd != null) {
+        check(p.breakStart && p.breakEnd && minute(p.breakStart) < minute(p.breakEnd), '请补全午休的起止时间');
+      }
+      integer(p.buffer,0,120,'任务缓冲分钟');
+      integer(p.reserve,0,720,'每日留白分钟');
+    }
     item.name = text(item.name, 100, 'semester name', true);
     integer(item.totalWeeks, 1, 30, 'totalWeeks');
     if (item.firstWeekMonday != null) check(weekday(date(item.firstWeekMonday)) === 0, 'firstWeekMonday must be Monday');
@@ -103,6 +113,18 @@ function normalize(type, input, old = null) {
       return { start: h.start, end: h.end };
     });
   } else if (type === 'todo') {
+    check(Array.isArray(item.steps) && item.steps.length <= 50, '子任务上限为 50 项');
+    item.steps = item.steps.map(step => {
+      object(step,['title','done'],'step');
+      return { title:text(step.title,100,'子任务名称'), done:bool(step.done,'子任务完成状态') };
+    });
+    check(Array.isArray(item.dependsOn) && item.dependsOn.length <= 20 &&
+      new Set(item.dependsOn).size === item.dependsOn.length, '最多选择 20 项不同的前置任务');
+    item.dependsOn.forEach(uuid);
+    if (item.chunkMinutes != null) {
+      check(item.splittable === true, '请先允许拆分');
+      integer(item.chunkMinutes,1,720,'每段分钟数');
+    }
     item.title = text(item.title, 100, 'todo title');
     check(describeCategory(item.category), 'Invalid category');
     check(['normal', 'routine', 'undated'].includes(item.todoType), 'Invalid todoType');
@@ -161,6 +183,26 @@ function validateState(state) {
       }
     }
   }
+  // Topological validation also covers multi-edit batches and imported graphs.
+  const todos = new Map(state.todos.map(t=>[t.id,t]));
+  const successors = new Map(state.todos.map(t=>[t.id,[]]));
+  const degree = new Map();
+  const ready = [];
+  for (const t of state.todos) {
+    const deps = t.dependsOn || [];
+    degree.set(t.id,deps.length);
+    if (!deps.length) ready.push(t.id);
+    for (const id of deps) {
+      check(todos.has(id), '「'+t.title+'」仍引用前置任务，请先解除依赖');
+      check(todos.get(id).todoType !== 'routine', '日常项目不能作为前置任务');
+      successors.get(id).push(t.id);
+    }
+  }
+  for (const id of ready) for (const next of successors.get(id)) {
+    degree.set(next,degree.get(next)-1);
+    if (degree.get(next) === 0) ready.push(next);
+  }
+  check(ready.length === state.todos.length,'前置任务不能依赖自己或形成循环');
   check(state.schedules.filter(s => s.timerStartedAt).length <= 1, '请先暂停当前计时');
   const retried = new Set();
   for (const s of state.schedules) {
@@ -194,7 +236,7 @@ function validateSchedule(state, s, firstOther = 0) {
     }
   }
 }
-function freeSlots(state, input) {
+function freeSlots(state, input, buffer = 0) {
   object(input, ['from', 'to', 'granularityMinutes', 'extraOccupied']);
   const startDay = dayNumber(input.from);
   const endDay = dayNumber(input.to);
@@ -213,9 +255,13 @@ function freeSlots(state, input) {
   for (let n = startDay; n <= endDay; n++) {
     const day = new Date(n * 86400000).toISOString().slice(0, 10);
     if (holiday(day, state.semester)) continue;
+    const padded = item => {
+      const [start,end] = timeRange(item);
+      return [start-buffer,end+buffer];
+    };
     const occupied = [
-      ...state.courses.filter(c => courseOccurs(c, day, state.semester)).map(timeRange),
-      ...state.schedules.filter(s => s.date === day).map(timeRange),
+      ...state.courses.filter(c => courseOccurs(c, day, state.semester)).map(padded),
+      ...state.schedules.filter(s => s.date === day).map(padded),
       ...extra.filter(e => e.date === day).map(e => [minute(e.start), minute(e.end)]),
     ].sort((a, b) => a[0] - b[0]);
     let cursor = 420;

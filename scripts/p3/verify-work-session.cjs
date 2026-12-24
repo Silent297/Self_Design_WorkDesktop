@@ -33,7 +33,7 @@ async function verify() {
       await dialog.locator('[type=submit]').click();
       await dialog.waitFor({state:'hidden'});
     };
-    await page.locator('#home [data-action="preset"][data-id="agent"]').click();
+    await page.locator('#home [data-action="preset"][data-id="time"]').click();
     await action('todo-new');
     await input('title').fill('实验报告 · 校对图表');
     await input('estimatedMinutes').fill('360');
@@ -86,18 +86,60 @@ async function verify() {
     assert.match(await dialog.locator('.replan-source').innerText(),/已补排/);
     await dialog.locator('[data-dismiss]').click();
     await page.locator('.todo-row').first().screenshot({path:path.join(profile,'card.png')});
+    await action('settings');
+    await dialog.locator('.task-panel summary').click();
+    await input('usePreferences').check();
+    await input('dayStart').fill('11:00');
+    await input('dayEnd').fill('15:00');
+    await input('breakStart').fill('12:00');
+    await input('breakEnd').fill('13:00');
+    await save();
+    await action('todo-new');
+    await input('title').fill('实验报告 · 提交前检查');
+    await input('estimatedMinutes').fill('90');
+    await input('dueDate').fill(localDate(next));
+    await input('splittable').selectOption('yes');
+    await input('chunkMinutes').fill('45');
+    await dialog.locator('.task-panel summary').click();
+    for (const title of ['核对数据','整理附件']) {
+      await dialog.locator('[data-add-step]').click();
+      await dialog.locator('.step-row [type=text]').last().fill(title);
+    }
+    await input('dependsOn').check();
+    await save();
+    await page.locator('[data-step="0"]').check();
+    const row=page.locator('.todo-row').filter({hasText:'提交前检查'});
+    await row.getByText('子任务 1/2').waitFor();
+    assert.match(await row.innerText(),/等待完成/);
+    await row.screenshot({path:path.join(profile,'steps.png')});
+    await page.locator('.todo-row').filter({hasNotText:'提交前检查'}).locator('[data-toggle]').check();
+    await row.locator('.todo-risk').filter({hasText:'等待完成'}).waitFor({state:'hidden'});
+    await action('auto-plan');
+    await input('todoId').check();
+    await input('from').fill(localDate(next));
+    await input('to').fill(localDate(next));
+    await dialog.locator('[data-preview-moves]').click();
+    await dialog.locator('.replan-review b').first().waitFor();
+    assert.match(await dialog.locator('.replan-review').innerText(),/11:00–11:45/);
+    assert.match(await dialog.locator('.replan-review').innerText(),/13:00–13:45/);
+    await dialog.screenshot({path:path.join(profile,'automatic.png')});
+    await save();
+    assert.match(await row.innerText(),/待排 0 分/);
     assert.deepEqual(errors,[]);
   } finally { await app.close(); }
   const reopened=createDesktopTime(file);
   try {
     const {state,todos}=reopened.call('snapshot',{today:localDate(now),sortBy:'priority'}).data;
-    assert.equal(state.schedules.length,2);
+    assert.equal(state.schedules.length,4);
     const past=state.schedules.find(s=>s.failed);
     const retry=state.schedules.find(s=>s.retryOf===past.id);
     assert.equal(retry.startTime,'10:00');
     assert.equal(retry.endTime,'10:40');
-    assert.equal(todos.normal[0].unplannedMinutes,300);
-    console.log('PASS workload, stopwatch, manual correction, preview invalidation and retry',profile);
+    const split=todos.normal.find(t=>t.steps.length);
+    assert.equal(split.steps[0].done,true);
+    assert.equal(split.unplannedMinutes,0);
+    assert.equal(split.totalSchedules,2);
+    console.log('PASS workload, stopwatch, retry, steps, dependencies and automatic split planning',profile);
   } finally { reopened.close(); }
 }
 verify().catch(e=>{console.error(e);process.exitCode=1;});

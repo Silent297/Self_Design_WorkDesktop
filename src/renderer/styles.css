@@ -584,3 +584,18 @@ dialog::backdrop { background: var(--backdrop); }
 .replan-review div + div { padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--border); }
 .replan-review b { color: var(--accent); }
 .time-dialog:has(.replan-source) footer { position: sticky; bottom: -24px; background: var(--surface); padding: 12px 0; }
+.task-panel { grid-column: 1/-1; min-width: 0; background: var(--surface-2); border-radius: var(--r-md); padding: 12px; font-size: var(--fs-sm); }
+.task-panel summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.task-panel small, .task-panel strong { display: block; margin-top: 10px; line-height: 1.55; }
+.task-panel small, .task-dependencies { color: var(--text-2); }
+.task-dependencies { max-height: 165px; overflow: auto; margin-top: 6px; }
+.task-window { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border: none; gap: 10px; min-width: 0; padding: 0; margin: 12px 0; }
+.task-window:disabled { display: none; }
+.step-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.task-steps { margin-top: 10px; }
+.form-fields .step-row input[type=checkbox] { align-self: center; }
+.form-fields label.task-check, .todo-steps .task-check { display: flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; overflow-wrap: anywhere; padding: 4px 0; }
+.task-check input { accent-color: var(--accent); flex: none; }
+.task-check input:checked + span { color: var(--text-3); text-decoration: line-through; }
+.todo-steps { font-size: var(--fs-sm); color: var(--text-2); padding: 8px 0 0; max-height: 170px; overflow: auto; }
+.todo-risk { font-size: var(--fs-sm); line-height: 1.5; padding-top: 5px; overflow-wrap: anywhere; color: var(--warning); }

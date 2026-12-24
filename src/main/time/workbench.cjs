@@ -31,7 +31,7 @@ function errorResult(error) {
 function executionDiffs(row) {
   const hydrate = (type, value) => {
     if (!value) return value;
-    if (type === 'todo') return { progressPercent:null, ...value };
+    if (type === 'todo') return { progressPercent:null, steps:[], dependsOn:[], chunkMinutes:null, ...value };
     if (type === 'schedule') return { actualSeconds:0, timerStartedAt:null, locked:false, retryOf:null, ...value };
     return value;
   };

@@ -1,5 +1,6 @@
 const { createTimeWorkbench, sortedTodos } = require('./workbench.cjs');
 const { createPlans, reschedule, changesFor } = require('./reschedule.cjs');
+const { automatic, assess } = require('./planning.cjs');
 const { workload } = require('./workload.cjs');
 const { localDate } = require('../../shared/calendar-clock.cjs');
 const { todoArchive } = require('./todo-retention.cjs');
@@ -24,6 +25,18 @@ function createDesktopTime(filename, options = {}) {
     markCourseDone: input => trusted.markCourseDone(input),
     conflicts: input => trusted.conflicts(input),
     repeatPreview: input => trusted.repeatPreview(input),
+    previewAuto(input) {
+      object(input, ['semesterId','expectedRevision','request']);
+      const result = methods.snapshot({today:localDate(now()),sortBy:'priority'});
+      if (!result.ok) return result;
+      const {state,todos} = result.data;
+      check(state && state.semester.id === input.semesterId && state.revision === input.expectedRevision,
+        '日程已变化，请关闭后重新选择');
+      const all = [...todos.normal,...todos.undated].sort((a,b)=>Number(b.pinned)-Number(a.pinned) ||
+        b.scores.priority-a.scores.priority || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
+      const {items,skipped} = automatic(state,all,input.request,now());
+      return {ok:true,data:{items,skipped,planId:items.length ? plans.save(state,items) : null}};
+    },
     previewReschedule(input) {
       object(input, ['semesterId','expectedRevision','request']);
       const result = methods.snapshot({today:localDate(now()),sortBy:'priority'});
@@ -58,10 +71,15 @@ function createDesktopTime(filename, options = {}) {
         ...c, date:day, range:timeRange(c), effectiveDone:c.doneDates.includes(day), entityType:'course',
       })));
       const scheduledIds = new Set(state.schedules.filter(s=>dates.includes(s.date)).map(s=>s.todoId));
-      const summary = workload(state, input.today, now());
+      const current = now();
+      const summary = workload(state, input.today, current);
+      const risk = assess(state,input.today,current);
       const todos = Object.fromEntries(['normal','routine','undated'].map(type=>[type,sortedTodos(state,input.today,input.sortBy,type)
         .filter(todo=>!archived.has(todo.id))
-        .map(todo=>({...todo,...summary(todo),scheduledInWeek:scheduledIds.has(todo.id)}))]));
+        .map(todo=>{
+          const item = {...todo,...summary(todo),scheduledInWeek:scheduledIds.has(todo.id)};
+          return {...item,...risk(item)};
+        })]));
       const todoTrash = state.todos.filter(todo=>archived.has(todo.id)).map(todo=>({ ...todo, completion:archived.get(todo.id) }))
         .sort((a,b)=>b.completion.since.localeCompare(a.completion.since) || a.title.localeCompare(b.title,'zh-CN'));
       return { ok:true, data:{ semesters:semesters.data, state, week, dates, todos, todoTrash, periods:PERIODS,

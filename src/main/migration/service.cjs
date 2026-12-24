@@ -128,6 +128,7 @@ function createMigration({ store, notify, fault }) {
             if (type === 'todo') todoMap.set(oldId, item.id);
             if (type === 'schedule') scheduleMap.set(oldId, item.id);
           }
+          for (const todo of state.todos) todo.dependsOn = (todo.dependsOn || []).map(id => todoMap.get(id));
           for (const schedule of state.schedules) {
             check(todoMap.has(schedule.todoId), 'Schedule relation is missing from the selected semester');
             schedule.todoId = todoMap.get(schedule.todoId);

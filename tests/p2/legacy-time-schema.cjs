@@ -1,6 +1,9 @@
 // Recreate the v6 tables only inside synthetic migration fixtures.
 function removeTimeTracking(db) {
   db.exec(`
+    ALTER TABLE semesters DROP COLUMN preferences_json;
+    ALTER TABLE todos DROP COLUMN planning_json;
+    DELETE FROM schema_migrations WHERE version=8;
     ALTER TABLE todos DROP COLUMN progress_percent;
     ALTER TABLE schedules DROP COLUMN actual_seconds;
     ALTER TABLE schedules DROP COLUMN timer_started_at;
