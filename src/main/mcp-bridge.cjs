@@ -8,8 +8,8 @@ function startBridge(directory, getTime, confirm, now) {
   const file = path.join(directory, 'mcp-session.json');
   const token = randomUUID();
   let closed = false;
-  const call = createExternalTime(getTime, async items => {
-    const accepted = await confirm(items);
+  const call = createExternalTime(getTime, async (items,options) => {
+    const accepted = await confirm(items,options);
     return accepted && !closed;
   }, now);
   const server = http.createServer(async (req, res) => {
@@ -22,11 +22,11 @@ function startBridge(directory, getTime, confirm, now) {
       let body = '';
       for await (const chunk of req.setEncoding('utf8')) {
         body += chunk;
-        if (body.length > 8192) throw Error('请求太长');
+        if (body.length > 65536) throw Error('请求太长');
       }
       const { name, input } = JSON.parse(body);
       if (closed) throw Error();
-      const result = await call(name, input);
+      const result = await call(name, input, () => !closed && !res.destroyed);
       res.end(JSON.stringify({ result }));
     } catch (error) {
       res.end(JSON.stringify({ error: error.code === 'VALIDATION_ERROR' ? error.message : '操作失败，请检查学期并刷新方案' }));

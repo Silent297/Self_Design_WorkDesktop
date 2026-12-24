@@ -2,13 +2,13 @@
 
 [开发方向与阶段验收](docs/开发方向.md)
 
-[外部 Agent 查询日程、待办和自动排程（MCP）](mcp/README.md) · 0.2.1 和 0.2.2 安装版使用开始菜单「SelfDesign WorkDesktop MCP」，开发版运行 `npm run start:mcp`。普通入口默认关闭。
+[外部 Agent 读写待办、排程与撤销（MCP）](mcp/README.md) · 0.2.1 和 0.2.2 安装版使用开始菜单「SelfDesign WorkDesktop MCP」，开发版运行 `npm run start:mcp`。普通入口默认关闭。
 
 学习工作台是 Windows x64 桌面应用，把课程日程、待办、Markdown 笔记和可选的模型对话放在同一窗口。
 
 **[在 GitHub Releases 下载 Windows x64 安装包](https://github.com/Silent297/Self_Design_WorkDesktop/releases)**
 
-## 开发版 0.3.0-preview.2
+## 开发版 0.4.0-preview.1
 
 **首次启动前请退出工作台并备份整个 `%APPDATA%\SelfDesignWorkDesktopP3`。** 打开时间服务会自动将 v6 或 v7 数据库升级至 v8。0.2.2 和 0.3.0-preview.1 无法直接打开升级后的数据库。试用时可以在项目根目录用 PowerShell 运行以下命令，使用独立空目录，不接触原有学期。
 
@@ -17,6 +17,14 @@ $env:P3_USER_DATA = Join-Path $PWD '_work\preview-time-v8'
 New-Item -ItemType Directory -Force -Path $env:P3_USER_DATA | Out-Null
 npm start
 ```
+
+### 外部 Agent 协作
+
+工作台开发版配套 MCP 1.4.0，共 12 个工具。要用上面的隔离目录测试，把 `npm start` 换成 `npm run start:mcp`，同时给 MCP 客户端设置同一个 `P3_USER_DATA` 绝对路径。连接方式与完整参数见 [MCP 协作说明](mcp/README.md#外部-agent-协作)。
+
+- 外部 Agent 可查询作息、待排工作量及可用时段，预览新建、编辑、完成或重新打开待办，也可更新进度与子任务。
+- 三类写入分别对应待办、日程和撤销。预览五分钟内单次有效，工作台显示明细并默认取消。确认后返回执行编号。
+- 撤销一次还原一个 MCP 批次。范围限当前学期从 0.4 起经 MCP 写入的记录。若一项已被修改或还原会冲突，则整批保持现状。
 
 ### 拆解任务和自动排程
 

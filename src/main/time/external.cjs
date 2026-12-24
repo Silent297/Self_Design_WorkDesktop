@@ -1,14 +1,19 @@
 const { createPlans, reschedule, changesFor } = require('./reschedule.cjs');
-const { automatic } = require('./planning.cjs');
+const { todoChanges, reviewChanges, confirmation } = require('./mcp-review.cjs');
+const { automatic, available } = require('./planning.cjs');
 const { elapsed } = require('./workload.cjs');
 const { randomUUID } = require('node:crypto');
-const { check, object, uuid, dayNumber, addDays, minute, clock, PERIODS,
+const { check, object, integer, uuid, dayNumber, addDays, minute, clock, PERIODS,
   courseOccurs, timeRange, pick, date, validateSchedule } = require('./rules.cjs');
 const { localDate } = require('../../shared/calendar-clock.cjs');
 const { toTimePatch } = require('../../shared/time-entry.cjs');
 
 function unwrap(result) {
-  if (!result.ok) throw Error(result.error.code);
+  if (!result.ok) {
+    if (result.error.code==='VALIDATION_ERROR') check(false,result.error.message);
+    if (result.error.code==='STALE_VERSION') check(false,'版本已变化，请重新查询和预览');
+    throw Error(result.error.code);
+  }
   return result.data;
 }
 
@@ -91,33 +96,70 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
     check(data.state, '请先在工作台选择学期');
     return data;
   }
-  return async function call(name, input) {
-    if (name === 'apply_schedule') {
+  return async function call(name, input, connected = () => true) {
+    const { state, todos } = snapshot();
+    const context = { semester: state.semester.name, semesterId:state.semester.id, today: localDate(now()), revision: state.revision };
+    const binding={semesterId:state.semester.id,revision:state.revision};
+    const mcp=getTime().mcp;
+    const names=new Map(state.todos.map(t=>[t.id,t.title]));
+    function options(items,kind) {
+      return confirmation(items,kind,state.semester.name,names);
+    }
+    function save(items,kind,payload) {
+      options(items,kind);
+      return plans.save(state,items,kind,payload);
+    }
+    if (['apply_schedule','apply_todos','apply_undo'].includes(name)) {
       object(input, ['planId']);
       check(!reviewing, '有确认正在进行');
-      const p = plans.take(input.planId, snapshot().state);
-      reviewing = true;
+      const kind=name.slice(6);
+      const p=plans.take(input.planId,state,kind);
+      reviewing=true;
       try {
-        if (!await confirm(p.items)) return { applied: false };
-        plans.verify(p, snapshot().state);
-        const changes = changesFor(p.items);
-        const result = unwrap(getTime().call('mutate', { semesterId: p.semesterId, changes,
-          expectedRevision: p.revision, idempotencyKey: 'mcp-' + input.planId }));
-        return { applied: true, count: changes.length, revision: result.revision };
-      } finally { reviewing = false; }
+        if (!connected() || !await confirm(structuredClone(p.items),options(p.items,kind)) || !connected()) return {applied:false};
+        plans.verify(p,snapshot().state);
+        const result=kind==='undo' ?
+          unwrap(mcp.undo({...binding,executionId:p.payload.executionId,planId:input.planId})) :
+          unwrap(mcp.commit({...binding,planId:input.planId,changes:kind==='todos'?p.payload.changes:changesFor(p.items)}));
+        return {applied:true,executionId:result.executionId,revision:result.revision,status:result.status??'applied',
+          count:result.changes.length,changes:result.changes};
+      } finally { reviewing=false; }
     }
-    const { state, todos } = snapshot();
-    const context = { semester: state.semester.name, today: localDate(now()), revision: state.revision };
+    if (name==='list_free_slots') {
+      object(input,['from','to','start','end','blocked','minMinutes']);
+      range(input);
+      check(input.from>=context.today,'空档查询请从今天或以后开始');
+      const min=integer(input.minMinutes??1,1,1440,'minMinutes');
+      check(input.blocked===undefined || (Array.isArray(input.blocked) && input.blocked.length<=20),'临时占用最多 20 段');
+      const slots=available(state,input,now()).filter(s=>s.end-s.start>=min)
+        .map(s=>({date:s.date,start:clock(s.start),end:clock(s.end),minutes:s.end-s.start}));
+      return {...context,preferences:state.semester.preferences,slots,totalMinutes:slots.reduce((n,s)=>n+s.minutes,0)};
+    }
+    if (name==='list_mcp_batches') {
+      object(input,['limit','planId']);
+      return {...context,batches:unwrap(mcp.history({semesterId:state.semester.id,limit:input.limit??10,planId:input.planId}))};
+    }
+    if (name==='preview_undo') {
+      object(input,['executionId']);
+      const executionId=uuid(input.executionId);
+      const items=reviewChanges(unwrap(mcp.previewUndo({...binding,executionId})),state);
+      return {...context,executionId,items,planId:save(items,'undo',{executionId})};
+    }
     if (name === 'list_schedule') {
       object(input, ['from', 'to']);
       return { ...context, blocks: calendar(state, range(input), now()) };
     }
     const all = Object.values(todos).flat().sort((a,b) => Number(b.pinned)-Number(a.pinned) ||
       b.scores.priority-a.scores.priority || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
+    if (name==='preview_todos') {
+      const changes=todoChanges(input,all);
+      const items=reviewChanges(unwrap(mcp.preview({...binding,changes})),state);
+      return {...context,items,planId:save(items,'todos',{changes})};
+    }
     if (name === 'list_todos') {
       object(input, ['includeDone']);
       return { ...context, preferences:state.semester.preferences, todos: all.filter(t => !t.effectiveDone || input.includeDone === true)
-        .map(t => pick(t, ['id','title','todoType','dueDate','estimatedMinutes','important','pinned',
+        .map(t => pick(t, ['id','version','category','title','todoType','dueDate','estimatedMinutes','important','pinned',
           'importance','effectiveDone','totalSchedules','progressPercent','steps','dependsOn','blockedBy',
           'chunkMinutes','splittable','deadlineRisk','availableMinutes',
           'actualSeconds','remainingMinutes','plannedMinutes','unplannedMinutes'])) };
@@ -132,7 +174,7 @@ function createExternalTime(getTime, confirm, now = () => new Date()) {
       result = automatic(state, all, input, now());
     }
     if (!result.items.length) return { ...context, ...result };
-    const planId = plans.save(state, result.items);
+    const planId = save(result.items,'schedule');
     return { ...context, ...result, planId };
   };
 }

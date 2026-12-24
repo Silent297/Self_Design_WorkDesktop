@@ -9,7 +9,7 @@
 3. 在 DSH 的插件页添加本地插件，选择本目录 `mcp/dsh-bundle`；当前 profile 的安装由 Agent 通过 `plugin_manager` 的 `install_bundle` 完成。
 4. 在任意 DSH 会话中调用 `mcp__workdesktop__` 开头的工具。如果工具返回连接提示，先确认上一步的工作台仍在运行。
 
-工作台 0.2.2 提供五个工具，开发版另有动态重排：
+工作台 0.2.2 提供五个工具。0.4.0-preview.1 配套 MCP 1.4.0 提供以下 12 个工具，升级后需重启两端。
 
 - `mcp__workdesktop__list_todos`：查询未完成待办，`includeDone` 可包含已完成项。
 - `mcp__workdesktop__list_schedule`：按日期范围查询当前学期课程与日程（含首尾，最多 31 天）。
@@ -17,6 +17,12 @@
 - `mcp__workdesktop__preview_schedule_items`：精确预览指定时段，支持给有历史日程的普通待办批量追加多个时段。
 - `mcp__workdesktop__preview_reschedule`：开发版按日程 ID 预览移动或补排，详见[参数和示例](../README.md#动态重排开发版)。
 - `mcp__workdesktop__apply_schedule`：把预览提交给工作台；必须由用户在工作台原生弹窗中确认才会新增或移动日程。
+- `mcp__workdesktop__list_free_slots` 查询指定日期内满足最短时长的空档。
+- `mcp__workdesktop__preview_todos` 和 `mcp__workdesktop__apply_todos` 预览并确认待办批量写入。
+- `mcp__workdesktop__list_mcp_batches` 查询当前学期的 MCP 执行回执。
+- `mcp__workdesktop__preview_undo` 和 `mcp__workdesktop__apply_undo` 预览并确认撤销整批操作。
+
+详见[外部 Agent 协作示例](../README.md#外部-agent-协作)。本机各客户端共享当前学期的 MCP 批次，每次提交仍需工作台确认。
 
 ## 配置与限制
 

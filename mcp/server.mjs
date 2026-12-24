@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const server = new McpServer({ name: 'workdesktop', version: '1.3.0' });
+const server = new McpServer({ name: 'workdesktop', version: '1.4.0' });
 const dates = { from: z.iso.date(), to: z.iso.date() };
 
 async function invoke(name, input) {
@@ -21,10 +21,10 @@ async function invoke(name, input) {
 
 function tool(name, description, inputSchema) {
   server.registerTool(name, { description, inputSchema,
-    annotations: { readOnlyHint: name !== 'apply_schedule', destructiveHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: !name.startsWith('apply_'), destructiveHint: name==='apply_undo' || name==='apply_todos', openWorldHint: false },
   }, async input => {
     const { result, error } = await invoke(name, input).catch(() => ({
-      error: '连接失败或超时，请检查工作台 MCP 开关，写入前先查询日程核实状态。',
+      error: '连接失败或超时，请检查工作台 MCP 开关，写入前先用 list_mcp_batches 核实状态。',
     }));
     return { isError: Boolean(error), content: [{ type: 'text', text: error || JSON.stringify(result) }] };
   });
@@ -50,4 +50,27 @@ tool('preview_reschedule', '用 list_schedule 返回的 scheduleId 重排 1–20
   blocked: z.array(z.strictObject({ date: z.iso.date(), start:z.string(), end:z.string() })).max(20).optional(),
 });
 tool('apply_schedule', '向工作台提交预览方案，等待用户弹窗确认后新增或重排日程。', { planId: z.uuid() });
+tool('list_free_slots','查询今天起 1–31 天内可排空档、本学期偏好及总分钟数。按本机时间避开课程、日程、节假日、午休、缓冲、每日留白和临时占用。',{
+  ...dates,start:z.string().optional(),end:z.string().optional(),minMinutes:z.number().int().min(1).max(1440).optional(),
+  blocked:z.array(z.strictObject({date:z.iso.date(),start:z.string(),end:z.string()})).max(20).optional(),
+});
+const fields=z.strictObject({
+  title:z.string().min(1).max(100).optional(),
+  category:z.string().max(40).optional().describe('分类键，例如 homework、study、research，或使用 list_todos 中已有的值'),
+  todoType:z.enum(['normal','undated','routine']).optional(),
+  dueDate:z.iso.date().nullable().optional(),important:z.boolean().optional(),importance:z.number().int().min(1).max(5).optional(),
+  pinned:z.boolean().optional(),estimatedMinutes:z.number().int().nonnegative().nullable().optional(),
+  splittable:z.boolean().nullable().optional(),chunkMinutes:z.number().int().min(1).max(720).nullable().optional(),
+  steps:z.array(z.strictObject({title:z.string().min(1).max(100),done:z.boolean()})).max(50).optional(),
+  dependsOn:z.array(z.uuid()).max(20).optional(),progressPercent:z.number().int().min(0).max(100).optional(),done:z.boolean().optional(),
+});
+tool('preview_todos','预览整批新建或修改待办。create 必填 fields.title。update 必填 list_todos 的 todoId（id）及 version，仅提交变更字段，数组整体替换。done 为 true 或 false 表示 100% 或 0%，与 progressPercent 二选一，改为独立进度。确认请用 apply_todos。',{
+  items:z.array(z.strictObject({op:z.enum(['create','update']),todoId:z.uuid().optional(),version:z.number().int().positive().optional(),fields})).min(1).max(20),
+});
+tool('apply_todos','将 preview_todos 的一次性预览提交给工作台，等待用户确认后写入整批待办。返回 executionId。',{planId:z.uuid()});
+tool('list_mcp_batches','查询当前学期 0.4 起的 MCP 写入回执，最新优先。可用原写入 planId 核对超时的结果，撤销使用 executionId。',{
+  limit:z.number().int().min(1).max(50).optional(),planId:z.uuid().optional(),
+});
+tool('preview_undo','预览撤销一个 MCP 写入批次，整批删除当时新建的记录或还原编辑。后续修改或冲突会拒绝撤销。',{executionId:z.uuid()});
+tool('apply_undo','只接受 preview_undo 的 planId，等待工作台用户确认后撤销该批全部变更。',{planId:z.uuid()});
 await server.connect(new StdioServerTransport());

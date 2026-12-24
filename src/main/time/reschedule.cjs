@@ -86,22 +86,23 @@ function createPlans(now) {
   function verify(plan, state) {
     const current = now();
     check(state && plan.expires > current.getTime() && plan.semesterId === state.semester.id &&
-      plan.revision === state.revision && plan.items.every(i =>
+      plan.revision === state.revision && (plan.kind !== 'schedule' || plan.items.every(i =>
         future(i.date, minute(i.start), current) &&
-        (i.action !== 'move' || future(i.original.date, minute(i.original.start), current))),
+        (i.action !== 'move' || future(i.original.date, minute(i.original.start), current)))),
     '方案已过期或数据已变化，请重新预览');
   }
   return {
-    save(state, items) {
+    save(state, items, kind='schedule', payload=null) {
       const planId = randomUUID();
       if (pending.size >= 16) pending.delete(pending.keys().next().value);
-      pending.set(planId, { semesterId: state.semester.id, revision: state.revision,
+      pending.set(planId, { kind, payload:structuredClone(payload), semesterId: state.semester.id, revision: state.revision,
         items: structuredClone(items), expires: now().getTime()+300000 });
       return planId;
     },
-    take(planId, state) {
+    take(planId, state, kind='schedule') {
       const plan = pending.get(uuid(planId));
       check(plan, '方案不存在或已使用，请重新预览');
+      check(plan.kind===kind,'提交工具与预览类型不匹配');
       pending.delete(planId);
       verify(plan, state);
       return plan;

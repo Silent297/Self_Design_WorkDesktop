@@ -714,7 +714,78 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
       return interrupted(id, error);
     }
   }
+  // Only the main process holds this interface. Authenticate origin with the
+  // audit row, never with a caller-chosen idempotency key alone.
+  const externalRows = `SELECT e.* FROM executions e
+    JOIN audit_log a ON a.target_id=e.id AND a.target_type='execution'
+      AND a.actor='external-mcp' AND a.action='execute'
+    WHERE e.proposal_id IS NULL AND e.semester_id=?`;
+  function externalState({semesterId,revision}) {
+    check(store.active()===semesterId,'当前学期已变化');
+    const before=load(semesterId);
+    expected(before.revision,revision);
+    return before;
+  }
+  function externalInverse(input) {
+    externalState(input);
+    const row=store.db.prepare(externalRows+' AND e.id=?').get(input.semesterId,uuid(input.executionId));
+    check(row && row.status==='applied','找不到当前学期可撤销的 MCP 批次，或已撤销');
+    try { return inverseState(row); }
+    catch (error) {
+      if (!(error instanceof ServiceError)) throw error;
+      check(false,'批次内容已修改、被引用或存在冲突，无法整批撤销');
+    }
+  }
+  const mcp = Object.freeze({
+    preview: reading(input=>{
+      const before=externalState(input);
+      const {state}=actions(before,input.changes);
+      const result=preview(before,state);
+      check(result.changes.length===input.changes.length,'批次中有待办未发生变化，请移除未修改项');
+      return result.changes;
+    }),
+    commit: exposed(input=>{
+      const before=externalState(input);
+      const key='mcp-'+uuid(input.planId);
+      const requestHash=hash({kind:'external-mcp',...input});
+      check(!existingExecution(key,requestHash),'此方案已使用');
+      check(input.changes.every(c=>['todo','schedule'].includes(c.entityType) &&
+        ['create','update'].includes(c.op)),'MCP 仅可写入待办或日程');
+      const next=actions(before,input.changes).state;
+      preview(before,next);
+      return commitBatch({before,next,key,requestHash,actor:'external-mcp'});
+    }),
+    history: reading(({semesterId,limit,planId})=>{
+      check(store.active()===semesterId,'当前学期已变化');
+      integer(limit,1,50,'limit');
+      const args=planId!==undefined ? [semesterId,'mcp-'+uuid(planId),planId,limit] : [semesterId,limit];
+      const filter=planId ? " AND (e.idempotency_key=? OR json_extract(e.undo_result_json,'$.undoPlanId')=?)" : '';
+      const rows=store.db.prepare(externalRows+filter+' ORDER BY e.rowid DESC LIMIT ?').all(...args);
+      return rows.map(row=>{
+        const {executionId,changes,revision}=JSON.parse(row.result_json);
+        return {executionId,planId:row.idempotency_key.slice(4),revision,changes,status:row.status,
+          at:row.finished_at,undoPlanId:row.undo_result_json ? JSON.parse(row.undo_result_json).undoPlanId : null,
+          undoRevision:row.undo_result_json ? JSON.parse(row.undo_result_json).revision : null};
+      });
+    }),
+    previewUndo: reading(input=>{
+      const {before,next}=externalInverse(input);
+      return preview(before,next).changes;
+    }),
+    undo: exposed(input=>{
+      const {before,next}=externalInverse(input);
+      const inverse=store.persist(before,next);
+      const result={executionId:input.executionId,undoPlanId:uuid(input.planId),status:'undone',revision:next.revision,
+        changes:inverse.map(c=>({entityType:c.type,entityId:c.id,version:c.after?.version ?? null}))};
+      store.db.prepare("UPDATE executions SET status='undone',undo_result_json=? WHERE id=?")
+        .run(canonical(result),input.executionId);
+      store.audit('external-mcp','undo','execution',input.executionId,before,next);
+      changed(next,inverse);
+      return result;
+    }),
+  });
   const trusted = {
+    mcp,
     semesters: Object.freeze({
       list: reading(() => store.semesters().map(s => ({ ...s.semester, revision: s.revision, active: store.active() === s.semester.id }))),
       create: exposed((input = {}) => {

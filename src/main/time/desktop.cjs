@@ -108,6 +108,7 @@ function createDesktopTime(filename, options = {}) {
   });
   return {
     approval,
+    mcp: trusted.mcp,
     call(method,input) {
       try {
         check(typeof method === 'string' && Object.hasOwn(methods,method),'Unsupported desktop method');

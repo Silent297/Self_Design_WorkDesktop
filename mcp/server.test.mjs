@@ -14,7 +14,9 @@ async function setup(t) {
   const root = fileURLToPath(new URL('../_work/', import.meta.url));
   fs.mkdirSync(root, { recursive: true });
   const dir = fs.mkdtempSync(path.join(root, 'mcp-test-'));
-  const time = createDesktopTime(path.join(dir, 'test.sqlite'));
+  const open = () => createDesktopTime(path.join(dir,'test.sqlite'),{now:()=>control.now});
+  let time=open();
+  function reopen() { time.close(); time=open(); }
   const day = '2026-11-09';
   const run = (method, args) => {
     const r = time.call(method, args);
@@ -28,7 +30,8 @@ async function setup(t) {
       entityType, entityId: randomUUID(), op: 'create', after,
     })) });
   const control = { approve: false, prompts: 0, now: new Date(2026,10,9,8) };
-  const bridge = startBridge(dir, () => time, items => {
+  const bridge = startBridge(dir, () => time, (items,options) => {
+    control.options=options;
     control.prompts++;
     control.reviewed = items;
     control.duringReview?.();
@@ -40,13 +43,13 @@ async function setup(t) {
   assert.equal((await fetch('http://127.0.0.1:' + bridge.server.address().port, { method: 'POST' })).status, 403);
   await client.connect(new StdioClientTransport({ command: process.execPath,
     args: [process.env.WORKDESKTOP_TEST_SERVER || fileURLToPath(new URL('./server.mjs', import.meta.url))], env: { P3_USER_DATA: dir } }));
-  assert.equal((await client.listTools()).tools.length, 6);
+  assert.equal((await client.listTools()).tools.length, 12);
   async function call(name, args, error = false) {
     const r = await client.callTool({ name, arguments: args });
     assert.equal(Boolean(r.isError), error, r.content[0].text);
     return error ? r.content[0].text : JSON.parse(r.content[0].text);
   }
-  return { run, add, call, day, snapshot, control };
+  return { run, add, call, day, snapshot, control, reopen };
 }
 
 test('MCP stdio → desktop time service → confirmed batch', async t => {
@@ -131,7 +134,12 @@ test('explicit placements append five exact blocks in one revision or fail as a 
   const times = rows => rows.map(({todoId,date,start,end}) => ({todoId,date,start,end}));
   assert.deepEqual(times(p.items), items);
   assert.deepEqual(snapshot(), base);
-  assert.deepEqual(await apply(p.planId), { applied: true, count: 5, revision: base.revision+1 });
+  const receipt=await apply(p.planId);
+  assert.equal(receipt.applied,true);
+  assert.equal(receipt.count,5);
+  assert.equal(receipt.revision,base.revision+1);
+  assert.equal(receipt.changes.length,5);
+  assert.ok(receipt.executionId);
   assert.equal(control.prompts, 2);
   assert.deepEqual(times(control.reviewed), items);
   await apply(p.planId, true);
@@ -176,7 +184,8 @@ test('MCP reschedule exposes workload, distinguishes move and retry, and recheck
   assert.deepEqual(snapshot().schedules,before.schedules);
   control.duringReview=null;
   const current=await preview();
-  assert.equal((await apply(current.planId)).count,2);
+  const receipt=await apply(current.planId);
+  assert.equal(receipt.count,2);
   assert.deepEqual(await list(day),[failed]);
   const [moved,retry]=await list(date);
   assert.equal(moved.scheduleId,planned.scheduleId);
@@ -184,6 +193,11 @@ test('MCP reschedule exposes workload, distinguishes move and retry, and recheck
   assert.equal(retry.actualSeconds,0);
   await apply(current.planId,true);
   await call('preview_reschedule',request,true);
+  const undo=await call('preview_undo',{executionId:receipt.executionId});
+  assert.deepEqual(undo.items.map(i=>i.op).sort(),['delete','update']);
+  await call('apply_undo',{planId:undo.planId});
+  assert.deepEqual(await list(day),[failed,planned]);
+  assert.deepEqual(await list(date),[]);
 });
 
 test('MCP reads steps and constraints, refuses blocked dependencies and commits a complete split preview',async t=>{
@@ -211,4 +225,166 @@ test('MCP reads steps and constraints, refuses blocked dependencies and commits 
   control.approve=true;
   assert.equal((await call('apply_schedule',{planId:plan.planId})).count,2);
   assert.equal((await call('preview_schedule',args)).items.length,0);
+});
+
+const createTodo=fields=>({op:'create',fields});
+const updateTodo=(t,fields)=>({op:'update',todoId:t.id,version:t.version,fields});
+
+test('MCP todo batches support progress, editing, completion, review, receipts and persistent undo',async t=>{
+  const {call,control,day,reopen,snapshot}=await setup(t);
+  const list=async()=> (await call('list_todos',{includeDone:true})).todos;
+  const items=[createTodo({title:'Prepare',estimatedMinutes:90,category:'research',dueDate:day,
+    steps:[{title:'Inspect',done:false}]}),createTodo({title:'Follow',todoType:'undated'})];
+  const before=snapshot();
+  const preview=()=>call('preview_todos',{items});
+  const declined=await preview();
+  assert.deepEqual(snapshot(),before);
+  await call('apply_schedule',{planId:declined.planId},true);
+  assert.deepEqual(await call('apply_todos',{planId:declined.planId}),{applied:false});
+  assert.equal(control.options.defaultId,0);
+  assert.match(control.options.detail,/科研实验/);
+  assert.match(control.options.detail,/Inspect/);
+  assert.deepEqual(snapshot(),before);
+  await call('apply_todos',{planId:declined.planId},true);
+  control.approve=true;
+  const p=await preview();
+  const first=await call('apply_todos',{planId:p.planId});
+  assert.equal(first.count,2);
+  assert.equal(first.revision,before.revision+1);
+  const [a,b]=['Prepare','Follow'].map(name=>snapshot().todos.find(t=>t.title===name));
+  assert.ok(p.items.some(i=>i.entityId===a.id));
+  assert.equal(a.progressPercent,0);
+  const patch={items:[updateTodo(a,{progressPercent:65,steps:[{title:'Inspect',done:true}]}),
+    updateTodo(b,{title:'Submit',dependsOn:[a.id]})]};
+  const edit=await call('preview_todos',patch);
+  assert.equal(edit.items.find(i=>i.entityId===a.id).before.progressPercent,0);
+  const receipt=await call('apply_todos',{planId:edit.planId});
+  assert.match(control.options.detail,/0% → 65%/);
+  await call('preview_todos',patch,true);
+  const after=await list();
+  const current=after.find(t=>t.id===a.id);
+  assert.equal(current.version,a.version+1);
+  assert.equal(current.steps[0].done,true);
+  assert.deepEqual(after.find(t=>t.id===b.id).blockedBy,['Prepare']);
+  const done=await call('preview_todos',{items:[updateTodo(current,{done:true})]});
+  const completed=await call('apply_todos',{planId:done.planId});
+  const pending=(await call('list_todos',{})).todos;
+  assert.equal(pending.length,1);
+  assert.deepEqual(pending[0].blockedBy,[]);
+  reopen();
+  const history=async planId=>(await call('list_mcp_batches',{planId})).batches[0];
+  assert.equal((await history(done.planId)).executionId,completed.executionId);
+  assert.equal((await call('list_mcp_batches',{limit:1})).batches[0].status,'applied');
+  await call('preview_undo',{executionId:receipt.executionId},true);
+  const undo=await call('preview_undo',{executionId:completed.executionId});
+  assert.equal(undo.items[0].after.progressPercent,65);
+  const reversed=await call('apply_undo',{planId:undo.planId});
+  assert.equal(reversed.status,'undone');
+  assert.equal((await list()).find(t=>t.id===a.id).progressPercent,65);
+  assert.equal((await history(done.planId)).status,'undone');
+  assert.equal((await history(undo.planId)).executionId,completed.executionId);
+  await call('apply_undo',{planId:undo.planId},true);
+  await call('preview_undo',{executionId:completed.executionId},true);
+});
+
+test('todo edits cannot change schedules, bypass versions, inject extra fields or apply stale previews',async t=>{
+  const {add,call,control,day,snapshot}=await setup(t);
+  add([['todo',{title:'Legacy',dueDate:day}],['todo',{title:'Routine',todoType:'routine'}]]);
+  const a=snapshot().todos.find(t=>t.title==='Legacy'),b=snapshot().todos.find(t=>t.id!==a.id);
+  add([['schedule',{todoId:a.id,date:day,startPeriod:1,endPeriod:1}]]);
+  const before=snapshot();
+  const change=updateTodo(a,{done:true});
+  for (const bad of [
+    updateTodo(b,{done:true}),updateTodo(b,{title:''}),updateTodo(b,{order:99}),updateTodo(b,{dependsOn:[b.id]}),
+    createTodo({title:'Y',dependsOn:[randomUUID()]}),createTodo({title:'Y',progressPercent:101}),
+    createTodo({title:'Y',done:false,progressPercent:30}),change,
+  ]) await call('preview_todos',{items:[change,bad]},true);
+  assert.deepEqual(snapshot(),before);
+  const preview=()=>call('preview_todos',{items:[change]});
+  const expired=await preview();
+  control.now.setMinutes(6);
+  control.approve=true;
+  await call('apply_todos',{planId:expired.planId},true);
+  assert.equal(control.prompts,0);
+  const stale=await preview();
+  control.duringReview=()=>add([['todo',{title:'Concurrent'}]]);
+  await call('apply_todos',{planId:stale.planId},true);
+  control.duringReview=null;
+  assert.equal(snapshot().todos.find(t=>t.id===a.id).done,false);
+  const p=await preview();
+  await call('apply_todos',{planId:p.planId});
+  assert.equal(snapshot().todos.find(t=>t.id===a.id).progressPercent,100);
+  assert.deepEqual(snapshot().schedules,before.schedules);
+});
+
+test('free slots honor available hours, exceptions, lunch, course buffer and day reserve',async t=>{
+  const {day,add,run,call,snapshot}=await setup(t);
+  const s=snapshot().semester;
+  const preferences={start:'09:00',end:'15:00',buffer:10,reserve:20,breakStart:'12:00',breakEnd:'13:00'};
+  run('semesters.updateSettings',{semesterId:s.id,expectedVersion:s.version,patch:{preferences,
+    holidays:[{start:'2026-11-10',end:'2026-11-10'}]}});
+  add([['course',{day:0,name:'Private',startPeriod:1,endPeriod:1,startTime:'09:10',endTime:'10:00',startWeek:1,endWeek:1}]]);
+  const before=snapshot();
+  const args={from:day,to:'2026-11-10',blocked:[{date:day,start:'11:00',end:'11:50'}],minMinutes:30};
+  const result=await call('list_free_slots',args);
+  assert.deepEqual(result.slots.map(s=>[s.start,s.end]),[['10:10','11:00'],['13:00','14:40']]);
+  assert.equal(result.totalMinutes,150);
+  assert.deepEqual(result.preferences,preferences);
+  assert.ok(!JSON.stringify(result).includes('Private'));
+  await call('list_free_slots',{...args,to:'2027-11-10'},true);
+  assert.deepEqual(snapshot(),before);
+});
+
+test('only MCP-origin batches in the active semester are reversible and undo is atomic',async t=>{
+  const {day,add,run,call,snapshot,control}=await setup(t);
+  const manual=add([['todo',{title:'Manual',dueDate:day}]]);
+  const {id}=snapshot().semester;
+  const task=snapshot().todos[0];
+  const local=run('mutate',{semesterId:id,expectedRevision:snapshot().revision,idempotencyKey:'mcp-'+randomUUID(),
+    changes:[{entityType:'todo',entityId:task.id,op:'update',baseVersion:task.version,after:{important:true}}]});
+  for(const {executionId} of [manual,local]) await call('preview_undo',{executionId},true);
+  assert.deepEqual((await call('list_mcp_batches',{})).batches,[]);
+  control.approve=true;
+  async function schedule(){
+    const p=await call('preview_schedule_items',{items:['10','11'].map(h=>({date:day,start:h+':00',end:h+':30',todoId:task.id}))});
+    return call('apply_schedule',{planId:p.planId});
+  }
+  const {executionId}=await schedule();
+  const undo=()=>call('preview_undo',{executionId});
+  const declined=await undo();
+  control.approve=false;
+  assert.deepEqual(await call('apply_undo',{planId:declined.planId}),{applied:false});
+  assert.equal(snapshot().schedules.length,2);
+  control.approve=true;
+  const stale=await undo();
+  run('semesters.create',{name:'Other'});
+  assert.deepEqual((await call('list_mcp_batches',{})).batches,[]);
+  await call('preview_undo',{executionId},true);
+  await call('apply_undo',{planId:stale.planId},true);
+  run('semesters.switch',{semesterId:id});
+  const p=await undo();
+  assert.ok(p.items.every(i=>i.op==='delete'));
+  const result=await call('apply_undo',{planId:p.planId});
+  assert.equal(result.count,2);
+  assert.equal(snapshot().schedules.length,0);
+  const next=await schedule();
+  const preview=await call('preview_undo',{executionId:next.executionId});
+  const first=snapshot().schedules[0];
+  control.duringReview=()=>run('mutate',{semesterId:id,expectedRevision:snapshot().revision,idempotencyKey:randomUUID(),
+    changes:[{entityType:'schedule',entityId:first.id,op:'update',baseVersion:first.version,after:{locked:true}}]});
+  await call('apply_undo',{planId:preview.planId},true);
+  await call('preview_undo',{executionId:next.executionId},true);
+  assert.equal(snapshot().schedules.length,2);
+});
+
+test('undo cannot cascade to a later manual booking or silently remove other new todos',async t=>{
+  const {day,call,add,snapshot,control}=await setup(t);
+  control.approve=true;
+  const p=await call('preview_todos',{items:[createTodo({title:'Plan'}),createTodo({title:'Read'})]});
+  const batch=await call('apply_todos',{planId:p.planId});
+  add([['schedule',{todoId:batch.changes[0].entityId,date:day,startPeriod:2,endPeriod:2}]]);
+  const before=snapshot();
+  await call('preview_undo',{executionId:batch.executionId},true);
+  assert.deepEqual(snapshot(),before);
+  assert.equal(control.prompts,1);
 });
