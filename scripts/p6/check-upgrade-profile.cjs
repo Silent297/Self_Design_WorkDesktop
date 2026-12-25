@@ -5,7 +5,9 @@ const path = require('node:path');
 const { DatabaseSync, backup } = require('node:sqlite');
 const { _electron } = require('playwright');
 
-const [phase, executablePath, scratch, expectedVersion] = process.argv.slice(2);
+const [phase, executablePath, scratch, expectedVersion, baseline = '4'] = process.argv.slice(2);
+const baselineSchema = Number(baseline);
+assert.ok([4, 6].includes(baselineSchema));
 const profile = path.join(scratch, 'upgrade-profile');
 const database = path.join(profile, 'time-workbench.sqlite');
 const beforeFile = path.join(scratch, 'before-upgrade.json');
@@ -74,12 +76,12 @@ async function main() {
   }
 
   if (phase === 'seed') {
-    const db = openDatabase(database, 4);
+    const db = openDatabase(database, baselineSchema);
     try { await backup(db, backupFile); }
     finally { db.close(); }
   } else {
     openDatabase(database, 9).close();
-    openDatabase(backupFile, 4).close();
+    openDatabase(backupFile, baselineSchema).close();
   }
 }
 

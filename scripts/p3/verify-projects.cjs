@@ -34,8 +34,9 @@ async function verify(){
   time.close();
   const env={...process.env,P3_USER_DATA:profile,WORKDESKTOP_MCP:'0'};
   delete env.ELECTRON_RUN_AS_NODE;
-  const runtime=prepare();
-  const app=await _electron.launch({executablePath:runtime.executablePath,args:[runtime.application],env});
+  const packaged=process.env.WORKDESKTOP_TEST_EXE;
+  const runtime=packaged?{executablePath:packaged}:prepare();
+  const app=await _electron.launch({executablePath:runtime.executablePath,args:packaged?[]:[runtime.application],env});
   const page=await app.firstWindow();
   try {
     page.setDefaultTimeout(6000);
@@ -59,7 +60,17 @@ async function verify(){
     await board.locator('.project-milestone input').first().fill('数据准备');
     await act('add-note');await act('add-file');await act('add-folder');
     await board.locator('.project-resources').getByText('code').waitFor();
+    // Exercise overlapping refreshes from the save and change notifications.
+    await app.evaluate(({BrowserWindow})=>{
+      const view=BrowserWindow.getAllWindows()[0].webContents;
+      let sent=0;
+      const timer=setInterval(()=>{
+        if(!view.isDestroyed())view.send('time:changed',{});
+        if(++sent===20)clearInterval(timer);
+      },5);
+    });
     await save();
+    await board.locator('aside [aria-current=true]').filter({hasText:'数据分析实验'}).waitFor();
     await act('convert');
     assert.equal(await board.locator('[name=task]').count(),2);
     await board.locator('[name=milestone]').selectOption({index:1});

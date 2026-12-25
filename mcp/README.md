@@ -1,10 +1,10 @@
 # 用外部 Agent 安排工作台日程
 
-Windows 0.2.2 安装版和开发版支持本机 stdio MCP。内置 Agent 可保持未配置。
+Windows 0.6.0 安装版和开发版支持本机 stdio MCP。内置 Agent 可保持未配置。
 
 ## 安装版
 
-关闭其他工作台实例，从开始菜单打开 **SelfDesign WorkDesktop MCP**。普通入口默认关闭 MCP。从 0.2.0 或更早版本升级前请备份工作台用户数据，旧版无法打开升级后的 v6 数据库。
+关闭其他工作台实例，从开始菜单打开 **SelfDesign WorkDesktop MCP**。普通入口默认关闭 MCP。升级前请备份工作台用户数据，旧版无法打开升级后的 v9 数据库。
 
 安装包内置服务脚本和 SDK。外部客户端使用 Node.js 24，脚本位于安装目录的 `resources/mcp/server.mjs`。默认安装在 `%LOCALAPPDATA%\Programs\SelfDesignWorkDesktop`。在客户端配置里填写展开后的绝对路径。
 
@@ -12,7 +12,7 @@ Windows 0.2.2 安装版和开发版支持本机 stdio MCP。内置 Agent 可保�
 
 ## 外部 Agent 协作
 
-0.6.0-preview.1 沿用 MCP 1.4.0。旧安装版单独替换脚本不能启用新功能。请先看 [v9 数据库与隔离启动](../README.md#开发版-060-preview1)，再按下文连接源码版。普通启动不开启 MCP。
+0.6.0 随包提供 MCP 1.4.0。旧安装版单独替换脚本不能启用新功能。请先看 [v9 数据库与隔离启动](../README.md#本机版-060)，再按下文连接源码版。普通启动不开启 MCP。
 
 | 意图 | 查询或预览 | 最终提交 |
 | --- | --- | --- |

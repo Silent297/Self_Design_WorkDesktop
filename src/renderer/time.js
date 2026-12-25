@@ -81,19 +81,30 @@ export function mountTime(calendarBody,todoBody,notes,showNotes) {
     }).catch(fail);
   }
   function applyView(value) { const state=timeView.validate(value);type=state.todoType;sortBy=state.sortBy;gridMode=state.gridMode; }
-  async function refresh() {
+  // A time:changed notification may start another read while a save awaits its
+  // own refresh. Keep the caller waiting for the snapshot that will be painted.
+  let latestRefresh;
+  function refresh() {
+    latestRefresh=readSnapshot(++generation);
+    return latestRefresh;
+  }
+  async function readSnapshot(ticket) {
     if(!window.workbench?.time) { calendar.textContent='请在桌面工作台中打开时间模块'; todos.textContent='时间服务未连接'; return; }
-    const ticket=++generation;
     try {
       const previousSemester=semesterId,previousWeek=week;
       let value=await api('snapshot',{today:today(),sortBy,...(previousWeek?{week:previousWeek}:{})});
       // The shared service owns the active semester, including changes made by another view.
       if(previousSemester&&value.state?.semester.id!==previousSemester&&previousWeek)
         value=await api('snapshot',{today:today(),sortBy});
-      if(ticket!==generation || disposed)return;
+      if(disposed)return;
+      if(ticket!==generation)return latestRefresh;
       snapshot=value; semesterId=value.state?.semester.id; week=value.week;
       paint();
-    } catch(error){ if(ticket===generation)fail(error); }
+    } catch(error){
+      if(disposed)return;
+      if(ticket!==generation)return latestRefresh;
+      fail(error);
+    }
   }
   function tickTimer() {
     const active = snapshot?.state?.schedules.find(s=>s.timerStartedAt);

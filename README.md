@@ -2,15 +2,15 @@
 
 [开发方向与阶段验收](docs/开发方向.md)
 
-[外部 Agent 读写待办、排程与撤销（MCP）](mcp/README.md) · 0.2.1 和 0.2.2 安装版使用开始菜单「SelfDesign WorkDesktop MCP」，开发版运行 `npm run start:mcp`。普通入口默认关闭。
+[外部 Agent 读写待办、排程与撤销（MCP）](mcp/README.md) · 0.6.0 安装版使用开始菜单「SelfDesign WorkDesktop MCP」，开发版运行 `npm run start:mcp`。普通入口默认关闭。
 
 学习工作台是 Windows x64 桌面应用，把课程日程、待办、Markdown 笔记和可选的模型对话放在同一窗口。
 
 **[在 GitHub Releases 下载 Windows x64 安装包](https://github.com/Silent297/Self_Design_WorkDesktop/releases)**
 
-## 开发版 0.6.0-preview.1
+## 本机版 0.6.0
 
-**首次启动前请退出工作台并备份整个 `%APPDATA%\SelfDesignWorkDesktopP3`。** 打开时间服务会自动将旧数据库升级至 v9。0.2.2 和 0.4.0-preview.1 等旧版无法直接打开 v9。试用时可以在项目根目录用 PowerShell 运行以下命令，使用独立空目录，不接触原有学期。
+**首次启动前请退出工作台并备份整个 `%APPDATA%\SelfDesignWorkDesktopP3`。** 打开时间服务会自动将旧数据库升级至 v9。0.2.2 和 0.4.0-preview.1 等旧版无法直接打开 v9。回退时请先退出应用并另存升级后的数据，再用匹配旧版的完整备份恢复。试用时可以在项目根目录用 PowerShell 运行以下命令，使用独立空目录，不接触原有学期。
 
 ```powershell
 $env:P3_USER_DATA = Join-Path $PWD '_work\preview-projects-v9'
