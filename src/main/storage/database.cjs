@@ -197,7 +197,7 @@ class Storage {
         }
         const versions = this.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all();
         const version = this.db.prepare('PRAGMA user_version').get().user_version;
-        check([1, 2, 3, 4, 5, 6, 7, 8].includes(version) && versions.length === version
+        check([1, 2, 3, 4, 5, 6, 7, 8, 9].includes(version) && versions.length === version
           && versions.every((row, index) => row.version === index + 1), 'Unsupported database schema');
         if (version === 1) {
           this.db.exec(FILE_SCHEMA);
@@ -246,6 +246,10 @@ class Storage {
           `);
           this.db.prepare('INSERT INTO schema_migrations VALUES(8,?)').run(new Date().toISOString());
         }
+        if (version <= 8) {
+          this.db.exec('ALTER TABLE semesters ADD COLUMN projects_json TEXT; PRAGMA user_version=9;');
+          this.db.prepare('INSERT INTO schema_migrations VALUES(9,?)').run(new Date().toISOString());
+        }
       });
       const integrity = this.db.prepare('PRAGMA quick_check').get().quick_check;
       check(integrity === 'ok' && this.db.prepare('PRAGMA foreign_key_check').all().length === 0, 'Database integrity check failed');
@@ -289,10 +293,13 @@ class Storage {
         item.steps = plan.steps ?? [];
         item.dependsOn = plan.dependsOn ?? [];
         item.chunkMinutes = plan.chunkMinutes ?? null;
+        item.projectId = plan.projectId ?? null;
+        item.milestoneId = plan.milestoneId ?? null;
       }
       if (type === 'semester') item.preferences = JSON.parse(record.preferences_json ?? 'null');
       if (type === 'todo' && record.category_detail != null) item.category = record.category_detail;
       if (type === 'semester') {
+        item.projects = JSON.parse(record.projects_json ?? '[]');
         item.holidays = this.db.prepare('SELECT start_date AS start, end_date AS end FROM holidays WHERE semester_id=? ORDER BY start_date,end_date').all(record.id).map(h => ({ ...h }));
       }
       if (type === 'course') {
@@ -331,13 +338,16 @@ class Storage {
       item.version, ...(type === 'semester' ? [revision] : [])];
     if (type === 'todo') {
       columns.push('planning_json');
-      values.push(JSON.stringify({steps:item.steps, dependsOn:item.dependsOn, chunkMinutes:item.chunkMinutes}));
+      values.push(JSON.stringify({steps:item.steps, dependsOn:item.dependsOn, chunkMinutes:item.chunkMinutes,
+        projectId:item.projectId,milestoneId:item.milestoneId}));
       const extended = !Object.hasOwn(original, item.category);
       columns.push('category_detail');
       values.push(extended ? item.category : null);
       if (extended) values[columns.indexOf('category')] = 'homework';
     }
     if (type === 'semester') {
+      columns.push('projects_json');
+      values.push(JSON.stringify(item.projects??[]));
       columns.push('preferences_json');
       values.push(JSON.stringify(item.preferences ?? null));
     }

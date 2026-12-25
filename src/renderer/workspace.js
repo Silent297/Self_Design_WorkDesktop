@@ -85,8 +85,11 @@ function render() {
   themeButton.title = themeButton.ariaLabel = `主题：${THEME_LABEL[state.theme]}（点击切换）`;
   resize(); createIcons({ icons });
 }
-mountTime(modules.get('calendar').querySelector('.panel-body'), modules.get('todos').querySelector('.panel-body'));
-mountNotes(modules.get('notes').querySelector('.panel-body'));
+const notePanel=mountNotes(modules.get('notes').querySelector('.panel-body'));
+const projects=mountTime(modules.get('calendar').querySelector('.panel-body'),modules.get('todos').querySelector('.panel-body'),notePanel,()=>{
+  state=layout.transition(state,'open','notes');render();persist();
+});
+modules.get('notes').querySelector('[data-note="projects"]').onclick=()=>projects.open(null,true);
 mountAgent(modules.get('agent').querySelector('.panel-body'));
 function resize() {
   const panels = document.getElementById('panels');

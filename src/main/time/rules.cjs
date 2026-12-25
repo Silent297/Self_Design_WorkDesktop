@@ -56,9 +56,9 @@ const PERIODS = Object.freeze([
   ['21:10', '21:55'],
 ].map(pair => Object.freeze(pair)));
 const FIELDS = Object.freeze({
-  semester: ['name', 'firstWeekMonday', 'totalWeeks', 'holidays', 'preferences'],
+  semester: ['name', 'firstWeekMonday', 'totalWeeks', 'holidays', 'preferences', 'projects'],
   course: ['name', 'category', 'day', 'startPeriod', 'endPeriod', 'startTime', 'endTime', 'startWeek', 'endWeek', 'doneDates'],
-  todo: ['title', 'category', 'todoType', 'dueDate', 'done', 'important', 'importance', 'pinned', 'order', 'estimatedMinutes', 'splittable', 'progressPercent', 'steps', 'dependsOn', 'chunkMinutes'],
+  todo: ['title', 'category', 'todoType', 'dueDate', 'done', 'important', 'importance', 'pinned', 'order', 'estimatedMinutes', 'splittable', 'progressPercent', 'steps', 'dependsOn', 'chunkMinutes', 'projectId', 'milestoneId'],
   schedule: ['todoId', 'date', 'startPeriod', 'endPeriod', 'startTime', 'endTime', 'done', 'important', 'failed', 'actualSeconds', 'timerStartedAt', 'locked', 'retryOf'],
 });
 function timeRange(item) {
@@ -84,10 +84,10 @@ function courseOccurs(course, day, semester) {
 function normalize(type, input, old = null) {
   object(input, FIELDS[type], `${type} patch`);
   const defaults = {
-    semester: { name: '', firstWeekMonday: null, totalWeeks: 18, holidays: [], preferences:null },
+    semester: { name: '', firstWeekMonday: null, totalWeeks: 18, holidays: [], preferences:null, projects:[] },
     course: { category: 'major', startTime: null, endTime: null, doneDates: [] },
     todo: { category: 'homework', todoType: 'normal', dueDate: null, done: false, important: false,
-      importance: 3, pinned: false, order: 0, estimatedMinutes: null, splittable: null, progressPercent: null, steps:[], dependsOn:[], chunkMinutes:null },
+      importance: 3, pinned: false, order: 0, estimatedMinutes: null, splittable: null, progressPercent: null, steps:[], dependsOn:[], chunkMinutes:null, projectId:null, milestoneId:null },
     schedule: { startTime: null, endTime: null, done: false, important: false, failed: false,
       actualSeconds: 0, timerStartedAt: null, locked: false, retryOf: null },
   };
@@ -103,6 +103,33 @@ function normalize(type, input, old = null) {
       integer(p.buffer,0,120,'任务缓冲分钟');
       integer(p.reserve,0,720,'每日留白分钟');
     }
+    check(Array.isArray(item.projects) && item.projects.length<=100,'每学期最多 100 个项目');
+    const ids=new Set();
+    function unique(id) {
+      check(!ids.has(uuid(id)),'项目或里程碑编号重复');
+      ids.add(id);
+      return id;
+    }
+    item.projects=item.projects.map(p=>{
+      object(p,['id','name','courseId','milestones','links'],'project');
+      check(Array.isArray(p.milestones) && p.milestones.length<=50,'项目最多 50 个里程碑');
+      check(Array.isArray(p.links) && p.links.length<=50,'项目最多 50 条关联资料');
+      const links=p.links.map(link=>{
+        object(link,['libraryId','path','kind'],'project link');
+        check(typeof link.libraryId==='string' && /^[a-f0-9]{64}$/.test(link.libraryId),'笔记库标识无效');
+        check(['note','file','folder'].includes(link.kind),'未知资料类型');
+        check(typeof link.path==='string' && link.path.length<=1024 &&
+          !/[\\:\x00-\x1f]/.test(link.path) && link.path.split('/').every(part=>part && part!=='.' && part!=='..'),'仅支持库内相对路径');
+        check(link.kind!=='note'||/\.md$/i.test(link.path),'笔记需为 Markdown 文件');
+        return {...link};
+      });
+      check(new Set(links.map(l=>l.libraryId+'/'+l.path.toLowerCase())).size===links.length,'资料已关联');
+      return {id:unique(p.id),name:text(p.name,80,'项目名称'),courseId:p.courseId==null?null:uuid(p.courseId),links,
+        milestones:p.milestones.map(m=>{
+          object(m,['id','name','dueDate'],'milestone');
+          return {id:unique(m.id),name:text(m.name,80,'里程碑名称'),dueDate:m.dueDate==null?null:date(m.dueDate)};
+        })};
+    });
     item.name = text(item.name, 100, 'semester name', true);
     integer(item.totalWeeks, 1, 30, 'totalWeeks');
     if (item.firstWeekMonday != null) check(weekday(date(item.firstWeekMonday)) === 0, 'firstWeekMonday must be Monday');
@@ -113,6 +140,8 @@ function normalize(type, input, old = null) {
       return { start: h.start, end: h.end };
     });
   } else if (type === 'todo') {
+    if(item.projectId!=null) uuid(item.projectId);
+    if(item.milestoneId!=null) uuid(item.milestoneId);
     check(Array.isArray(item.steps) && item.steps.length <= 50, '子任务上限为 50 项');
     item.steps = item.steps.map(step => {
       object(step,['title','done'],'step');
@@ -182,6 +211,15 @@ function validateState(state) {
         fail('CONFLICT', 'Courses overlap', { kind: 'course', courseId: b.id });
       }
     }
+  }
+  const projects=new Map((semester.projects??[]).map(p=>[p.id,p]));
+  for (const p of projects.values()) {
+    check(!p.courseId || state.courses.some(c=>c.id===p.courseId),'请先解除项目「'+p.name+'」关联的课程');
+  }
+  for (const t of state.todos) {
+    const project=projects.get(t.projectId);
+    check(!t.projectId || project,'「'+t.title+'」仍关联此项目，请先移出待办');
+    check(!t.milestoneId || project?.milestones.some(m=>m.id===t.milestoneId),'请先调整「'+t.title+'」的里程碑');
   }
   // Topological validation also covers multi-edit batches and imported graphs.
   const todos = new Map(state.todos.map(t=>[t.id,t]));

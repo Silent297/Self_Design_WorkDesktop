@@ -37,7 +37,7 @@ export function mountNotes(body){
   <aside class="notes-sidebar"><form class="notes-search"><input aria-label="搜索笔记" placeholder="文件名或正文" maxlength="200" disabled><button type="submit" disabled>搜索</button><button type="button" data-note="clear-search" disabled>清除</button></form><div class="notes-tree" aria-label="笔记文件树"></div></aside>
   <section class="notes-document">
    <div class="notes-document-bar">
-    <span class="notes-path">未打开文件</span><button class="primary" data-note="save" disabled>保存</button><button class="ghost" data-note="reload" disabled>重新读取</button>
+    <span class="notes-path">未打开文件</span><button class="ghost" data-note="projects" disabled>关联项目</button><button class="primary" data-note="save" disabled>保存</button><button class="ghost" data-note="reload" disabled>重新读取</button>
     <div class="notes-view-modes" role="group" aria-label="笔记显示方式">
      <button type="button" data-note-mode="source" aria-pressed="true" title="编辑 Markdown 源码">源码</button>
      <button type="button" data-note-mode="inline" aria-pressed="false" title="同栏显示格式，光标移动到该行时可编辑 Markdown 标记">单栏编辑</button>
@@ -61,6 +61,7 @@ export function mountNotes(body){
  function updateControls(){
   for(const button of body.querySelectorAll('button'))button.disabled=busy||(!connection&&button.dataset.note!=='pick');
   for(const button of modeButtons)button.disabled=busy||!current;
+  node('[data-note="projects"]').disabled=busy||!current;
   node('[data-note="save"]').disabled=busy||!dirty();node('[data-note="reload"]').disabled=busy||!current;
   node('[data-note="pick"]').classList.toggle('primary',!connection);
   node('.notes-search input').disabled=busy||!connection;view.dom.inert=busy||!current;tree.inert=busy;
@@ -270,5 +271,31 @@ const offNotesChanged=window.workbench?.onNotesChanged?.(notesChanged);
   disposed=true;clearInterval(poll);clearTimeout(checkpointTimer);clearTimeout(previewTimer);window.removeEventListener('focus',focus);offNotesChanged?.();resize.disconnect();document.removeEventListener('keydown',keyboard);view.destroy();
  });
  try{setViewMode(localStorage.getItem(viewModeKey));}catch{/* Use the initial source view when storage is unavailable. */}
- updateControls();return {get dirty(){return dirty();},get disposed(){return disposed;}};
+ updateControls();
+ return {
+  get dirty(){return dirty();},get disposed(){return disposed;},
+  currentLink(){
+   return current&&connection ? {kind:'note',libraryId:connection.libraryId,path:current.path} : null;
+  },
+  async projectAction(method,input={}){
+   if (!connection) throw Error('请先在笔记面板选择笔记文件夹。');
+   if (busy) throw Error('请等待当前笔记操作完成。');
+   const c=connection;
+   if (method==='open') {
+    if (input.libraryId!==c.libraryId) throw Error('请先连接此笔记原来所在的库。');
+    return open(input.path);
+   }
+   if (method==='checklist') {
+    if (!current||dirty()) throw Error('请先打开并保存要转换的笔记。');
+    const note=await api('read',{token:c.token,path:current.path});
+    if (dirty()||c!==connection||note.path!==current?.path||note.sha256!==current.sha256) throw Error('笔记已变化，请先重新读取。');
+    return note.body;
+   }
+   const result=await api(method,{token:c.token,...input});
+   if (method==='createReport' && c===connection) {
+    try { await list(); } catch { report('已新建报告，请刷新文件树。'); }
+   }
+   return result;
+  }
+ };
 }

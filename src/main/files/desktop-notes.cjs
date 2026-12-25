@@ -9,7 +9,7 @@ function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
  function connected(input){check(connection&&input.token===connection.token,'笔记目录授权已失效，请重新选择');return connection;}
  function record(filename,value){const temp=`${filename}.${randomUUID()}.tmp`;try{const fd=fs.openSync(temp,'wx');try{fs.writeFileSync(fd,JSON.stringify(value));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}fs.renameSync(temp,filename);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}}
  const methods={
-  status(input){object(input,[]);return connection?{connected:true,token:connection.token,name:connection.name,root:connection.root}:{connected:false};},
+  status(input){object(input,[]);return connection?{connected:true,token:connection.token,name:connection.name,root:connection.root,libraryId:connection.libraryId}:{connected:false};},
   async pick(input){
    object(input,[]);check(!dirty,'请先保存或放弃当前草稿');
    const selected=await dialog.showOpenDialog(parent,{title:'选择笔记文件夹',properties:['openDirectory']});
@@ -17,8 +17,37 @@ function createDesktopNotes({dialog,parent,privateDirectory,fault=()=>{}}){
    check(!disposed,'窗口已关闭');const root=path.resolve(selected.filePaths[0]),privateRoot=path.join(privateDirectory,'notes-snapshots',hash(root.toLowerCase()));
    fs.mkdirSync(privateRoot,{recursive:true});const notes=createNotes({root,privateRoot});
    const drafts=createDrafts({root,privateRoot,fault});
-   connection={token:randomUUID(),generation:randomUUID(),name:path.basename(root),root,privateRoot,notes,drafts};dirty=false;draftPath=null;
+   connection={libraryId:hash(canonical(notes.roots.root)),token:randomUUID(),generation:randomUUID(),name:path.basename(root),root,privateRoot,notes,drafts};dirty=false;draftPath=null;
    return {canceled:false,...methods.status({})};
+  },
+  async projectPick(input){
+   object(input,['token','folder']);
+   const c=connected(input);
+   const result=await dialog.showOpenDialog(parent,{title:'关联笔记库内的资料或代码子目录',defaultPath:c.root,
+    properties:[input.folder?'openDirectory':'openFile']});
+   if(result.canceled||!result.filePaths?.length)return null;
+   check(!disposed&&connected(input)===c,'笔记库已变化');
+   const rel=path.relative(c.root,result.filePaths[0]).split(path.sep).join('/');
+   const kind=input.folder?'folder':/\.md$/i.test(rel)?'note':'file';
+   c.notes.projectPath(rel,kind);
+   return {kind,path:rel,libraryId:c.libraryId};
+  },
+  projectReveal(input){
+   object(input,['token','link']);
+   const c=connected(input),link=input.link;
+   check(link.libraryId===c.libraryId,'请先连接关联资料所在的笔记库');
+   const target=c.notes.projectPath(link.path,link.kind);
+   require('electron').shell.showItemInFolder(target);
+   return true;
+  },
+  createReport(input){
+   object(input,['token','path','body']);
+   const c=connected(input);
+   check(typeof input.body==='string'&&input.body.trim()&&Buffer.byteLength(input.body)<=4*1024*1024,'报告不能为空或超过 4 MiB');
+   const change=c.notes.prepare({entityType:'file',op:'create',path:input.path,baseHash:null,after:input.body});
+   c.notes.preflight([change]);
+   c.notes.replace(change,false,false,fault);
+   return {path:change.path};
   },
   draft(input){object(input,['token','dirty']);connected(input);check(typeof input.dirty==='boolean','Invalid draft state');dirty=input.dirty;return {dirty};},
   release(input){object(input,['token']);connected(input);check(!dirty,'请先保存或放弃当前草稿');connection=null;return {released:true};},

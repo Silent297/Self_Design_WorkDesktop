@@ -31,7 +31,7 @@ function errorResult(error) {
 function executionDiffs(row) {
   const hydrate = (type, value) => {
     if (!value) return value;
-    if (type === 'todo') return { progressPercent:null, steps:[], dependsOn:[], chunkMinutes:null, ...value };
+    if (type === 'todo') return { progressPercent:null, steps:[], dependsOn:[], chunkMinutes:null, projectId:null, milestoneId:null, ...value };
     if (type === 'schedule') return { actualSeconds:0, timerStartedAt:null, locked:false, retryOf:null, ...value };
     return value;
   };
@@ -811,10 +811,11 @@ function createTimeWorkbench({ filename, files = null, notesProvider = null, fau
         return { ...state.semester, revision: state.revision };
       }),
       updateSettings: exposed(input => {
-        object(input, ['semesterId', 'expectedVersion', 'patch']);
+        object(input, ['semesterId', 'expectedVersion', 'patch','expectedRevision']);
         const before = load(input.semesterId);
         expected(before.semester.version, input.expectedVersion);
         const next = clone(before);
+        if (input.expectedRevision!==undefined) expected(before.revision,input.expectedRevision);
         next.semester = normalize('semester', input.patch, next.semester);
         validateState(next);
         store.persist(before, next);

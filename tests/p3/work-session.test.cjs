@@ -243,7 +243,9 @@ test('v7 upgrade preserves manual progress and seconds, explicit split planning 
   const before=f.read().state;
   f.reopen(file=>{
     const db=new DatabaseSync(file);
-    db.exec(`ALTER TABLE semesters DROP COLUMN preferences_json;
+    db.exec(`ALTER TABLE semesters DROP COLUMN projects_json;
+      DELETE FROM schema_migrations WHERE version=9;
+      ALTER TABLE semesters DROP COLUMN preferences_json;
       ALTER TABLE todos DROP COLUMN planning_json;
       DELETE FROM schema_migrations WHERE version=8;
       PRAGMA user_version=7;`);

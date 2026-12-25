@@ -89,10 +89,10 @@ function createNotes({ root, privateRoot }) {
       if (current.identity !== record.identity) fail('PATH_OUTSIDE_ROOT', 'Authorized directory identity changed');
     }
   }
-  function locate(input, allowMissing = false, directory = false, resource = false) {
+  function locate(input, allowMissing = false, directory = false, resource = false, revealOnly = false) {
     rootsValid();
     const rel = relative(input, directory);
-    if (!directory && !(resource ? /\.(png|jpe?g)$/i : /\.md$/i).test(rel)) fail('PERMISSION_DENIED', 'Unsupported authorized file type');
+    if (!directory && !revealOnly && !(resource ? /\.(png|jpe?g)$/i : /\.md$/i).test(rel)) fail('PERMISSION_DENIED', 'Unsupported authorized file type');
     let full = roots.root.path;
     const parts = rel ? rel.split('/') : [];
     for (const [index, component] of parts.entries()) {
@@ -264,6 +264,11 @@ function createNotes({ root, privateRoot }) {
   }
   return Object.freeze({
     roots,
+    // Validate arbitrary linked materials without reading or executing them.
+    projectPath(input,kind) {
+      check(['file','folder','note'].includes(kind) && input,'请选择库内文件或子目录');
+      return locate(input,false,kind==='folder',false,kind==='file').full;
+    },
     validateRoots() { rootsValid(); return true; }, scope, prepare, preflight, replace, assertBase,
     inspect(changes) {
       return changes.map(change => {

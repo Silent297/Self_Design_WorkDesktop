@@ -384,7 +384,7 @@ test('schema 2 upgrades atomically while retaining file and time records', t => 
   f.reopen();
   assert.equal(ok(f.app.trusted.read({ semesterId: semester.id })).semester.name, 'Schema 2');
   const checkDb = new DatabaseSync(f.filename);
-  assert.equal(checkDb.prepare('PRAGMA user_version').get().user_version, 8);
+  assert.equal(checkDb.prepare('PRAGMA user_version').get().user_version, 9);
   checkDb.close();
 });
 

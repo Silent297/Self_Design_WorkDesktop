@@ -1,4 +1,5 @@
 import { createIcons, ChevronLeft, ChevronRight, Pencil, Trash2, Pin, CalendarPlus, Check, Flag, ArrowUp, ArrowDown, Settings, Download, Upload, History, RotateCcw, Archive } from 'lucide';
+import { assignment, bindAssignment, mountProjects } from './projects.js';
 import { preferencesFields, preferences, planningFields, bindPlanning, planningPatch, planningRow } from './time-planning.js';
 import { duration, progressRow, showReschedule } from './time-execution.js';
 import { attachTimeWheel } from './time-wheel.js';
@@ -48,7 +49,7 @@ function bindCategory(form) {
 const button=(action,label,id='',glyph='',disabled=false,variant='')=>`<button type="button" data-time="${action}" data-id="${id}" title="${escape(label)}" aria-label="${escape(label)}" ${disabled?'disabled':''} class="${[glyph?'icon-button':'',variant].filter(Boolean).join(' ')}">${glyph?`<i data-lucide="${glyph}" aria-hidden="true"></i>`:escape(label)}</button>`;
 const input=(name,label,type,value='',attrs='')=>`<label>${label}<input name="${name}" aria-label="${label}" type="${type}" value="${escape(value)}" ${attrs}></label>`;
 const select=(name,label,options,value)=>`<label>${label}<select name="${name}" aria-label="${label}">${Object.entries(options).map(([id,text])=>`<option value="${escape(id)}" ${String(id)===String(value)?'selected':''}>${escape(text)}</option>`).join('')}</select></label>`;
-export function mountTime(calendarBody,todoBody) {
+export function mountTime(calendarBody,todoBody,notes,showNotes) {
   calendarBody.classList.add('time-body'); todoBody.classList.add('time-body');
   let snapshot=null, semesterId, week, type='normal', sortBy='priority', generation=0, pending=false, gridMode='halfhour';
   let disposed=false, dialogState=null, dragState=null, parseTimer=null, viewQueue=Promise.resolve();
@@ -107,6 +108,17 @@ export function mountTime(calendarBody,todoBody) {
     }
     counter.dataset.minute = minute;
   }
+  const projects=mountProjects({snapshot:()=>snapshot,notes,showNotes,
+    async write(method,input) {
+      if(pending)throw Error('请等待当前操作完成。');
+      try { return await write(method,input); }
+      catch(error){
+        if(error.code!=='STALE_VERSION')throw error;
+        await refresh();
+        throw Error('学期或数据已变化，请返回看板重新操作。');
+      }
+    },
+    edit:(item,projectId)=>todoForm(item,null,snapshot.state,projectId)});
   const ticker=setInterval(tickTimer,1000);
   function paint() {
     contextMenu.close();
@@ -115,6 +127,7 @@ export function mountTime(calendarBody,todoBody) {
     const scrollLeft=calendar.querySelector('.calendar-scroll')?.scrollLeft||0;
     const todoScroll=todos.querySelector('.todo-list')?.scrollTop||0;
     const data=snapshot, state=data.state;
+    projects.sync();
     for(const id of ['calendar','todos'])document.querySelector(`.module-entry[data-id="${id}"] small`).textContent=state?'本地时间库':'待创建学期';
     const semesterOptions=data.semesters.map(s=>`<option value="${s.id}" ${s.id===semesterId?'selected':''}>${escape(s.name||'未命名学期')}</option>`).join('');
     calendar.innerHTML=`<div class="time-toolbar"><select aria-label="当前学期" data-control="semester" ${state?'':'disabled'}>${semesterOptions||'<option>尚无学期</option>'}</select>${button('new-semester','新建学期','','',false,'ghost')}<span class="toolbar-end">${state?button('settings','学期设置','','settings'):''}${button('import','导入','','download')}${button('export','导出','','upload',!state)}${button('import-history','导入记录','','history')}</span></div>`;
@@ -151,7 +164,7 @@ export function mountTime(calendarBody,todoBody) {
       calendar.insertAdjacentHTML('beforeend',`<div class="calendar-scroll"><div class="calendar-days"><span></span>${data.dates.map((day,i)=>`<span data-day="${day}" class="${day===today()?'today':''}">${days[i]}<small>${day.slice(5)}</small></span>`).join('')}</div><div class="calendar-axis ${gridMode}" data-start="${axisStart}" style="height:${axisHeight+20}px">${Array.from({length:25-axisStart/60},(_,i)=>`<span class="hour-label" style="top:${i*54}px">${i+axisStart/60}:00</span>`).join('')}${data.dates.map((day,i)=>`<div class="calendar-lane ${state.semester.holidays.some(h=>h.start<=day&&day<=h.end)?'holiday':''}" style="grid-column:${i+2};height:${axisHeight}px"></div>`).join('')}${gridMode==='period'?data.periods.map(([start,end],i)=>{const min=Number(start.slice(0,2))*60+Number(start.slice(3));return `<span class="period-line" style="top:${(min-axisStart)*.9}px">${i+1} · ${start}</span>`;}).join(''):''}${blockHTML}</div></div>`);
     }
     const list=data.todos[type];
-    todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办','','',false,'primary')}${button('repeat-new','重复计划','','',false,'ghost')}<span class="toolbar-end">${button('todo-trash','回收站','','archive')}</span></div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
+    todos.innerHTML=`<div class="time-toolbar">${button('todo-new','新建待办','','',false,'primary')}${button('projects','项目看板','','',false,'ghost')}${button('repeat-new','重复计划','','',false,'ghost')}<span class="toolbar-end">${button('todo-trash','回收站','','archive')}</span></div><div class="todo-types" role="tablist" aria-label="待办类型">${[['normal','普通待办'],['routine','日常项目'],['undated','无截止待办']].map(([id,label])=>`<button role="tab" aria-selected="${id===type}" data-time="type" data-id="${id}">${label} ${data.todos[id].length}</button>`).join('')}</div>${type==='routine'?'':`<div class="time-toolbar">${select('sort','排序',{priority:'优先级',urgency:'紧急度',importance:'重要性'},sortBy)}</div>`}<div class="todo-list">${list.map((item,index)=>todoRow(item,index,list)).join('')||'<p class="empty-list">暂无待办</p>'}</div>`;
     createIcons({icons});
     const scroller=calendar.querySelector('.calendar-scroll');if(scroller){scroller.scrollTop=scrollTop;scroller.scrollLeft=scrollLeft;}
     todos.querySelector('.todo-list').scrollTop=todoScroll;
@@ -165,9 +178,11 @@ export function mountTime(calendarBody,todoBody) {
     const moves=routine?button('todo-up','上移',item.id,'arrow-up',!canMove(-1))+button('todo-down','下移',item.id,'arrow-down',!canMove(1)):'';
     const selectRange=routine||!item.effectiveDone?button('todo-select','框选排程',item.id):'';
     const label={priority:'优先级',urgency:'紧急度',importance:'重要性'}[sortBy];
+    const project=snapshot.state.semester.projects.find(p=>p.id===item.projectId);
+    const projectTag=project?button('projects',project.name,item.projectId,'',false,'project-tag'):'';
     const scoreTag=routine?'':`<span class="todo-score" title="当前排序依据">${label} ${Math.round(item.scores[sortBy])}</span>`;
     const weekTag=item.scheduledInWeek&&!item.effectiveDone?'<span class="todo-week" title="依当前选择的周计算">所选周已排程</span>':'';
-    return `<article class="todo-row ${item.effectiveDone?'done':''} ${item.important?'important':''}" data-todo="${item.id}" ${routine?'draggable="true"':''}><div class="todo-heading">${routine?'':`<input type="checkbox" data-toggle="${item.id}" aria-label="完成 ${escape(item.title)}" ${item.effectiveDone?'checked':''}>`}<strong>${escape(item.title)}</strong></div><div class="todo-meta">${categoryBadge(item.category)}${item.dueDate?`<span>截止 ${item.dueDate}</span>`:''}<span>重要性 ${item.importance}</span>${item.important?'<span>重要标记</span>':''}${item.estimatedMinutes===null?'<span>耗时未知</span>':`<span>${item.estimatedMinutes} 分钟</span>`}${item.totalSchedules?`<span>${item.completedSchedules}/${item.totalSchedules} 已完成 · ${item.failedSchedules} 失败</span>`:''}${weekTag}${item.pinned?'<span>已置顶</span>':''}${scoreTag}</div>${progressRow(item)}${planningRow(item,escape)}<div class="todo-actions">${moves}${selectRange}${button('todo-pin',item.pinned?'取消置顶':'置顶',item.id,'pin')}${button('todo-schedule','安排日程',item.id,'calendar-plus')}${button('todo-edit','编辑待办',item.id,'pencil')}${button('todo-delete','删除待办',item.id,'trash-2')}</div></article>`;
+    return `<article class="todo-row ${item.effectiveDone?'done':''} ${item.important?'important':''}" data-todo="${item.id}" ${routine?'draggable="true"':''}><div class="todo-heading">${routine?'':`<input type="checkbox" data-toggle="${item.id}" aria-label="完成 ${escape(item.title)}" ${item.effectiveDone?'checked':''}>`}<strong>${escape(item.title)}</strong></div><div class="todo-meta">${projectTag}${categoryBadge(item.category)}${item.dueDate?`<span>截止 ${item.dueDate}</span>`:''}<span>重要性 ${item.importance}</span>${item.important?'<span>重要标记</span>':''}${item.estimatedMinutes===null?'<span>耗时未知</span>':`<span>${item.estimatedMinutes} 分钟</span>`}${item.totalSchedules?`<span>${item.completedSchedules}/${item.totalSchedules} 已完成 · ${item.failedSchedules} 失败</span>`:''}${weekTag}${item.pinned?'<span>已置顶</span>':''}${scoreTag}</div>${progressRow(item)}${planningRow(item,escape)}<div class="todo-actions">${moves}${selectRange}${button('todo-pin',item.pinned?'取消置顶':'置顶',item.id,'pin')}${button('todo-schedule','安排日程',item.id,'calendar-plus')}${button('todo-edit','编辑待办',item.id,'pencil')}${button('todo-delete','删除待办',item.id,'trash-2')}</div></article>`;
   }
   async function write(method,input) {
     if(pending)return;
@@ -306,14 +321,14 @@ export function mountTime(calendarBody,todoBody) {
       return write('semesters.delete',{semesterId:s.id,expectedVersion:s.version,expectedRevision:binding.revision});
     },'','删除学期');
   }
-  function todoForm(item=null,selection=null,binding=selection?.binding||snapshot.state) {
+  function todoForm(item=null,selection=null,binding=selection?.binding||snapshot.state,selected='') {
     const key=crypto.randomUUID(),parentId=crypto.randomUUID(),scheduleId=crypto.randomUUID(),scheduleKey=crypto.randomUUID();
     const selectionHint=selection?`<p>所选 ${selection.date} ${clock(selection.range.start)}–${clock(selection.range.end)}。保存时先创建待办，再尝试排程；冲突时仅保留待办，稍后可另选时间。</p>`:'';
     const syncCategory = form(item?'编辑待办':selection?'框选新建待办':'新建待办',selectionHint+`<label class="quick-entry">一句话输入（可选）<input name="quick" aria-label="一句话输入（可选）" maxlength="1000" placeholder="例如：明天提交重要论文"></label><p class="quick-hint" role="status">本地识别日期、分类和重要标记；请核对下方字段后保存，手动修改的字段优先。</p>`+input('title','名称','text',item?.title,'required maxlength="100"')+categoryFields(item?.category)+select('todoType','类型',{normal:'普通待办',routine:'日常项目',undated:'无截止待办'},item?.todoType||(selection?'normal':type))+input('dueDate','截止日期','date',item?.dueDate||selection?.date)+input('importance','重要性','number',item?.importance??3,'min="1" max="5" required')+input('important','重要标记（独立于重要性）','checkbox','yes',item?.important?'checked':'')+input('estimatedMinutes','预计耗时（分钟，可留空）','number',item?.estimatedMinutes??'','min="0"')+select('splittable','可拆分',{unknown:'未知',yes:'是',no:'否'},item?.splittable==null?'unknown':item.splittable?'yes':'no')+
       input('progressPercent','任务进度（%）','number',item ? item.progressPercent??'' : 0,'min="0" max="100" step="1" placeholder="留空按日程联动"')+
-      '<p class="progress-help">填写 0–100 可独立管理任务，100 表示整项完成。留空时按日程联动。计时仅扣减预计剩余时间。</p>'+planningFields(item,binding,input,escape),async fields=>{
+      '<p class="progress-help">填写 0–100 可独立管理任务，100 表示整项完成。留空时按日程联动。计时仅扣减预计剩余时间。</p>'+assignment(binding.semester,item,selected)+planningFields(item,binding,input,escape),async fields=>{
       const patch={title:fields.title,category:fields.category,todoType:fields.todoType,dueDate:fields.todoType==='normal'?(fields.dueDate||null):null,importance:Number(fields.importance),important:fields.important==='yes',estimatedMinutes:fields.estimatedMinutes===''?null:Number(fields.estimatedMinutes),splittable:fields.splittable==='unknown'?null:fields.splittable==='yes',...(fields.todoType==='routine'?{done:false}:{})};
-      Object.assign(patch,planningPatch(dialog,fields));
+      Object.assign(patch,planningPatch(dialog,fields),{projectId:fields.projectId||null,milestoneId:fields.milestoneId||null});
       patch.progressPercent = fields.todoType==='routine' || !fields.progressPercent ? null : Number(fields.progressPercent);
       if (item?.progressPercent != null && patch.progressPercent == null) patch.done = false;
       if(!selection)return saveEntity('todo',item,patch,binding,key);
@@ -333,6 +348,7 @@ export function mountTime(calendarBody,todoBody) {
       progress.closest('label').hidden=progress.disabled;
       dialog.querySelector('.progress-help').hidden=progress.disabled;
     };typeControl.onchange=sync;sync();
+    bindAssignment(dialog,binding.semester);
     bindPlanning(dialog,escape);
     bindTodoQuick(sync, syncCategory);
   }
@@ -450,6 +466,7 @@ export function mountTime(calendarBody,todoBody) {
       else if(action==='import-history')await transfers.openHistory();
       else if(action==='settings')semesterForm();
       else if(action==='semester-delete')deleteSemester(state);
+      else if(action==='projects')projects.open(id);
       else if(action==='todo-new')todoForm();
       else if(action==='todo-trash')openTodoTrash();
       else if(action==='todo-reopen'){await setTodoDone(todo,false,state);dialog.close();}
@@ -569,4 +586,5 @@ export function mountTime(calendarBody,todoBody) {
     }catch(error){fail(error);}
     if(!disposed)await refresh();
   })();
+  return projects;
 }

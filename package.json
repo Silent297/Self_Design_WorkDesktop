@@ -1,6 +1,6 @@
 {
   "name": "self-design-workdesktop",
-  "version": "0.4.0-preview.1",
+  "version": "0.6.0-preview.1",
   "private": true,
   "description": "Windows 学习工作台，整合日程、待办、Markdown 笔记和可选 Agent",
   "author": "Self_Design_WorkDesktop",
@@ -28,6 +28,7 @@
     "verify:owned-service": "node scripts/p5/verify-owned-service.cjs",
     "verify:packaged-agent": "node scripts/p5/verify-packaged-agent.cjs",
     "verify:layout": "node scripts/p3/verify-layout.cjs",
+    "verify:projects": "node scripts/p3/verify-projects.cjs",
     "verify:work-session": "node scripts/p3/verify-work-session.cjs",
     "verify:time": "node scripts/p3/verify-time-ui.cjs",
     "verify:time-operations": "node scripts/p3/verify-time-operations.cjs",

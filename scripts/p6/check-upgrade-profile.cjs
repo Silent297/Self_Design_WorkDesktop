@@ -64,7 +64,8 @@ async function main() {
     else {
       const expected = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
       expected.semester.preferences = null;
-      for (const todo of expected.todos) Object.assign(todo,{progressPercent:null,steps:[],dependsOn:[],chunkMinutes:null});
+      expected.semester.projects = [];
+      for (const todo of expected.todos) Object.assign(todo,{progressPercent:null,steps:[],dependsOn:[],chunkMinutes:null,projectId:null,milestoneId:null});
       for (const s of expected.schedules) Object.assign(s, { actualSeconds: 0, timerStartedAt: null, locked: false, retryOf: null });
       assert.deepEqual((await snapshot()).state, expected);
     }
@@ -77,7 +78,7 @@ async function main() {
     try { await backup(db, backupFile); }
     finally { db.close(); }
   } else {
-    openDatabase(database, 8).close();
+    openDatabase(database, 9).close();
     openDatabase(backupFile, 4).close();
   }
 }

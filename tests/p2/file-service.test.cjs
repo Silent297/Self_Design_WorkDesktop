@@ -418,7 +418,7 @@ test('v1 schema upgrades transactionally without losing time data; unknown versi
   f.reopen();
   assert.equal(f.read().todos.length, 1);
   const upgraded = new DatabaseSync(f.filename);
-  assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 8);
+  assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 9);
   assert.equal(upgraded.prepare('PRAGMA foreign_key_check').all().length, 0);
   upgraded.close();
 });

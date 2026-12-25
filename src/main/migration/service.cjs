@@ -120,14 +120,16 @@ function createMigration({ store, notify, fault }) {
           const sourceId = state.sourceId;
           delete state.sourceId;
           state.semester.id = allocate(sourceId, 'semester', state.semester.id, input.mode === 'as-new');
-          const todoMap = new Map(), scheduleMap = new Map();
+          const courseMap = new Map(), todoMap = new Map(), scheduleMap = new Map();
           for (const [type, group] of Object.entries(groups)) for (const item of state[group]) {
             const oldId = item.id;
             item.id = allocate(sourceId, type, oldId);
             item.semesterId = state.semester.id;
+            if (type === 'course') courseMap.set(oldId,item.id);
             if (type === 'todo') todoMap.set(oldId, item.id);
             if (type === 'schedule') scheduleMap.set(oldId, item.id);
           }
+          for (const project of state.semester.projects) if (project.courseId) project.courseId=courseMap.get(project.courseId);
           for (const todo of state.todos) todo.dependsOn = (todo.dependsOn || []).map(id => todoMap.get(id));
           for (const schedule of state.schedules) {
             check(todoMap.has(schedule.todoId), 'Schedule relation is missing from the selected semester');
